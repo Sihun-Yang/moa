@@ -401,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/setup/outlook":
                     return self._send(200, setup_outlook())
                 if u.path == "/api/setup/claude":
-                    return self._send(200, setup_claude())
+                    return self._send(200, setup_claude(str(self._body().get("tier") or "")))
                 return self._send(200, setup_save(self._body()))
             b = self._body()
             if u.path == "/api/tasks":
@@ -686,7 +686,8 @@ def setup_info():
             "outlook": outlook_installed(), "claude": os.path.isfile(config.claude_exe(cfg)),
             "me": {**{k: cfg.get(k) or "" for k in SETUP_KEYS}, "user_terms": ", ".join(cfg.get("user_terms") or [])},
             "options": {k: bool(cfg.get(k)) for k in SETUP_OPTIONS},
-            "startup": startup()["on"], "model": cfg.get("ai_model")}
+            "startup": startup()["on"], "model": cfg.get("ai_model"),
+            "tier": config.model_tier(cfg) if cfg.get("setup_done") else ""}    # 처음에는 비워 두어 직접 고르게 한다
 
 
 def setup_outlook():
@@ -705,26 +706,26 @@ def setup_outlook():
     return {"ok": True, "name": name, "msg": f"연결됐어요. 메일 계정 {n}개를 찾았어요."}
 
 
-def setup_claude():
-    """Claude 구독으로 실제로 한 번 불러 본다. 고른 모델이 안 되면 Sonnet 으로 다시 해 본다."""
+def setup_claude(tier=""):
+    """Claude 구독으로 실제로 한 번 불러 본다. 고른 묶음의 모델이 안 되면 Sonnet 으로 다시 해 본다. 설정은 바꾸지 않는다."""
     cfg = config.load()
     if not os.path.isfile(config.claude_exe(cfg)):
         return {"ok": False, "msg": "Claude Code를 찾지 못했어요. 설치한 뒤 터미널에서 claude 를 한 번 실행해 로그인해 주세요."}
     if not cfg.get("ai_enabled"):
         config.save({"ai_enabled": True})
     err = ""
-    for model in dict.fromkeys([cfg.get("ai_model") or "opus", "sonnet"]):
+    picked = config.MODEL_TIERS.get(tier)
+    want = max(picked.values(), key=["sonnet", "opus"].index) if picked else (cfg.get("ai_model") if cfg.get("setup_done") else "") or "sonnet"
+    for model in dict.fromkeys([want, "sonnet"]):
         try:
             ai.call("묻는 말에 한 단어로만 답한다.", "'확인'이라고만 답해.", timeout=120, model=model, effort="low", with_memory=False)
         except ai.AIError as e:
             err = str(e)
             continue
-        if model != cfg.get("ai_model"):
-            if cfg.get("setup_done"):   # 이미 쓰는 중이면 모델 설정은 건드리지 않는다
-                return {"ok": True, "model": model, "msg": f"연결은 되는데 설정한 모델은 응답이 없었어요. {model} 모델은 됩니다."}
-            config.save({"ai_model": model, "analysis_model": model, "agent_model": model})
-            return {"ok": True, "model": model, "msg": f"연결됐어요. 이 구독에서는 {model} 모델로 쓰도록 맞춰 뒀어요."}
-        return {"ok": True, "model": model, "msg": "연결됐어요."}
+        if model != want:
+            return {"ok": True, "model": model, "suggest": "light",
+                    "msg": f"연결은 되는데 {want.capitalize()} 모델은 응답이 없었어요. 이 구독에서는 '가볍게'를 골라 주세요."}
+        return {"ok": True, "model": model, "msg": f"연결됐어요. ({model.capitalize()} 모델 확인)"}
     login = any(k in err.lower() for k in ("login", "api key", "authentic", "credential", "not logged"))
     config.log("처음 설정: Claude 연결 실패")
     return {"ok": False, "msg": ("Claude에 로그인이 안 돼 있어요. 터미널에서 claude 를 실행해 로그인한 뒤 다시 눌러 주세요."
@@ -733,6 +734,10 @@ def setup_claude():
 
 
 def setup_save(b):
+    tier = b.get("tier") if b.get("tier") in config.MODEL_TIERS else ""
+    first = not config.load().get("setup_done")
+    if first and not tier:      # 요금제에 따라 부담이 크게 달라서, 처음에는 꼭 직접 고르게 한다
+        return {"error": "AI 모델을 골라 주세요."}
     clean = lambda v, n: " ".join(str(v or "").split())[:n]
     up = {k: clean(b.get(k), 60) for k in SETUP_KEYS}
     terms = b.get("user_terms") or ""
@@ -742,6 +747,8 @@ def setup_save(b):
     for k in SETUP_OPTIONS:
         if isinstance(b.get(k), bool):
             up[k] = b[k]
+    if tier and (first or tier != config.model_tier()):   # 고르지 않았거나 그대로면 모델 설정은 건드리지 않는다
+        up.update(config.MODEL_TIERS[tier])
     up["setup_done"] = True
     config.save(up)
     if isinstance(b.get("startup"), bool) and b["startup"] != startup()["on"]:   # 바꾼 경우에만 손댄다

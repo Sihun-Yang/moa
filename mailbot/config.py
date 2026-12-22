@@ -19,7 +19,7 @@ DEFAULTS = {
     "warn_percent": 50,          # 이만큼 차면 알려 줌
     # AI 비서 (Claude 구독 연결: claude.exe)
     "ai_enabled": True,
-    "ai_model": "opus",            # 부탁 알아듣기·검색·메일 한 통 (Opus 5.5)
+    "ai_model": "opus",            # 부탁 알아듣기·검색·메일 한 통 (opus·sonnet 은 설치된 Claude Code 가 아는 가장 새 모델로 이어진다)
     "ai_effort": "medium",         # 생각하는 정도: low / medium / high
     "work_auto_enter": True,       # Claude 작업 대화에 글을 넣고 바로 보내기(Enter)
     "auto_drafts": False,
@@ -163,6 +163,23 @@ def hint_words(cfg=None):
 
 
 # ───────── Claude Code 찾기 ─────────
+
+# 처음 설정에서 꼭 하나 고르는 AI 모델 묶음 (사용량이 적은 것부터)
+MODEL_TIERS = {
+    "light": {"ai_model": "sonnet", "analysis_model": "sonnet", "agent_model": "sonnet"},
+    "balanced": {"ai_model": "sonnet", "analysis_model": "opus", "agent_model": "sonnet"},
+    "precise": {"ai_model": "opus", "analysis_model": "opus", "agent_model": "opus"},
+}
+
+
+def model_tier(cfg=None):
+    """지금 설정이 어느 묶음인지. 설정 화면에서 따로따로 바꿔 어느 것과도 다르면 빈 글."""
+    cfg = cfg or load()
+    for name, models in MODEL_TIERS.items():
+        if all(cfg.get(k) == v for k, v in models.items()):
+            return name
+    return ""
+
 
 def claude_exe(cfg=None):
     """claude.exe 위치. 설정한 곳에 없으면 흔한 설치 위치와 PATH 에서 찾는다. 없으면 설정값 그대로."""

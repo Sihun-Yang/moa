@@ -36,6 +36,11 @@ input[type=text]:focus{outline:none;border-color:var(--accent)}
 label.c{display:flex;gap:9px;align-items:flex-start;margin:8px 0;cursor:pointer}
 label.c input{margin-top:4px}
 label.c small{display:block;color:var(--sub);font-size:12px}
+label.t{display:flex;gap:10px;align-items:flex-start;margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+label.t:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+label.t input{margin-top:5px}
+label.t small{display:block;color:var(--sub);font-size:12.5px}
+.sec.need{border-color:var(--red)}
 .note{border-color:var(--accent);background:var(--accent-soft)}
 .foot{display:flex;align-items:center;gap:14px;margin-top:16px}
 #done{display:none}
@@ -52,11 +57,20 @@ label.c small{display:block;color:var(--sub);font-size:12px}
       <h2>1. 연결 확인</h2>
       <div class="row"><b>아웃룩</b><span class="chip" id="olChip">확인 중</span><span class="msg" id="olMsg"></span><button id="olBtn">연결 확인</button></div>
       <div class="row"><b>Claude</b><span class="chip" id="clChip">확인 중</span><span class="msg" id="clMsg"></span><button id="clBtn">연결 확인</button></div>
-      <p class="sub" style="margin:8px 0 0">Claude 확인은 실제로 한 번 불러 보는 것이라 10~30초 걸려요.</p>
+      <p class="sub" style="margin:8px 0 0">Claude 확인은 실제로 한 번 불러 보는 것이라 10~30초 걸려요. 아래에서 고른 모델로 확인해요.</p>
+    </div>
+
+    <div class="sec" id="tierSec">
+      <h2>2. AI 모델 고르기 <span class="chip no" id="tierChip">꼭 골라 주세요</span></h2>
+      <p class="sub">모아는 내 Claude 구독의 사용량을 씁니다. 정밀한 모델일수록 한도가 빨리 차요.</p>
+      <label class="t"><input type="radio" name="tier" value="light"><div><b>가볍게</b> · 전부 Sonnet<small>빠르고 사용량이 가장 적어요. Pro 요금제이거나 Claude를 다른 일에도 많이 쓴다면 여기서 시작하세요.</small></div></label>
+      <label class="t"><input type="radio" name="tier" value="balanced"><div><b>균형</b> · 평소엔 Sonnet, 분석·보고서만 Opus<small>여러 메일을 한꺼번에 분석하거나 보고서를 쓸 때만 정밀한 모델을 써요.</small></div></label>
+      <label class="t"><input type="radio" name="tier" value="precise"><div><b>정밀</b> · 전부 Opus<small>가장 꼼꼼하지만 사용량이 많아요. Max 요금제에 맞아요.</small></div></label>
+      <p class="sub" style="margin:8px 0 0" id="tierNote">답이 "사용량 한도"로 자주 막히면 한 단계 낮추세요. 여기서 언제든 바꿀 수 있어요.</p>
     </div>
 
     <div class="sec">
-      <h2>2. 내 정보</h2>
+      <h2>3. 내 정보</h2>
       <p class="sub">모아가 답장 초안·회의록·양식을 쓸 때 씁니다. 비워 둬도 되고 나중에 고칠 수 있어요.</p>
       <label class="f"><span>이름</span><input type="text" id="user_name" maxlength="60"></label>
       <label class="f"><span>회사</span><input type="text" id="user_company" maxlength="60"></label>
@@ -66,8 +80,8 @@ label.c small{display:block;color:var(--sub);font-size:12px}
     </div>
 
     <div class="sec">
-      <h2>3. 모아가 알아서 할 일</h2>
-      <p class="sub">메일함이나 아웃룩을 바꾸는 기능은 처음엔 꺼져 있어요. 써 보면서 켜면 됩니다.</p>
+      <h2>4. 모아가 알아서 할 일</h2>
+      <p class="sub">메일함이나 아웃룩을 바꾸는 기능은 처음엔 꺼져 있어요. 써 보면서 켜면 됩니다. 많이 켤수록 Claude 사용량도 늘어요.</p>
       <label class="c"><input type="checkbox" id="auto_triage"><div>새 메일이 오면 중요한 메일인지 봐 두기<small>긴급·중요 표시와 회의 소집 메일 찾기에 씁니다. Claude 사용량이 조금 늘어요.</small></div></label>
       <label class="c"><input type="checkbox" id="morning_enabled"><div>아침 브리핑 만들기<small>평일 아침에 오늘 일정과 밤사이 메일을 한 장으로 정리해요.</small></div></label>
       <label class="c"><input type="checkbox" id="auto_drafts"><div>답장할 메일에 초안 미리 써 두기<small>보내지는 않아요. Claude 사용량이 늘어납니다.</small></div></label>
@@ -99,6 +113,13 @@ const post = async (path, body) => (await fetch(path, {method: "POST", headers: 
 const TEXT = ["user_name", "user_company", "user_title", "user_field", "user_terms"];
 const CHECK = ["auto_triage", "morning_enabled", "auto_drafts", "meeting_auto_add", "auto_archive", "outlook_contacts_sync"];
 let info = null;
+const tier = () => (document.querySelector("input[name=tier]:checked") || {}).value || "";
+function tierMark() {
+  const ok = !!tier();
+  $("#tierChip").style.display = ok ? "none" : "";
+  if (ok) $("#tierSec").classList.remove("need");
+}
+document.querySelectorAll("input[name=tier]").forEach(r => r.onchange = tierMark);
 
 function chip(id, ok, yes, no) { const e = $(id); e.textContent = ok ? yes : no; e.className = "chip " + (ok ? "ok" : "no"); }
 function msg(id, ok, text) { const e = $(id); e.textContent = text || ""; e.className = "msg " + (ok ? "ok" : "no"); }
@@ -112,6 +133,12 @@ async function load() {
   TEXT.forEach(k => { if (!$("#" + k).value) $("#" + k).value = info.me[k] || ""; });
   CHECK.forEach(k => $("#" + k).checked = !!info.options[k]);
   $("#startup").checked = !!info.startup;
+  if (!tier() && info.tier) document.querySelector(`input[name=tier][value=${info.tier}]`).checked = true;
+  tierMark();
+  if (info.done && !info.tier) {      // 설정 화면에서 모델을 따로따로 바꿔 둔 경우
+    $("#tierChip").style.display = "none";
+    $("#tierNote").textContent = "지금은 메일 창 설정에서 직접 정한 모델을 쓰고 있어요. 여기서 고르면 그 묶음으로 바뀌고, 안 고르면 그대로 둡니다.";
+  }
   if (info.done) {
     $("#title").textContent = "내 정보와 자동 기능"; $("#lead").textContent = "고친 뒤 저장을 누르세요.";
     $("#goBtn").textContent = "저장"; document.title = info.assistant_name + " · 내 정보";
@@ -131,15 +158,20 @@ $("#olBtn").onclick = async () => {
 $("#clBtn").onclick = async () => {
   $("#clBtn").disabled = true; msg("#clMsg", true, "Claude를 불러 보는 중… (10~30초)");
   try {
-    const r = await post("/api/setup/claude");
+    const r = await post("/api/setup/claude", {tier: tier()});
     msg("#clMsg", r.ok, r.msg); chip("#clChip", r.ok, "연결됨", "안 됨");
+    if (r.suggest) { document.querySelector(`input[name=tier][value=${r.suggest}]`).checked = true; tierMark(); }
   } catch (e) { msg("#clMsg", false, "확인하지 못했어요. 다시 눌러 주세요."); }
   $("#clBtn").disabled = false;
 };
 
 $("#goBtn").onclick = async () => {
   if (!info.outlook && !confirm("설치형 아웃룩을 찾지 못했어요. 이대로면 메일 기능을 쓸 수 없어요. 그래도 계속할까요?")) return;
-  const body = {startup: $("#startup").checked};
+  if (!info.done && !tier()) {
+    $("#tierSec").classList.add("need"); $("#tierSec").scrollIntoView({behavior: "smooth", block: "center"});
+    return msg("#goMsg", false, "2번에서 AI 모델을 골라 주세요.");
+  }
+  const body = {startup: $("#startup").checked, tier: tier()};
   TEXT.forEach(k => body[k] = $("#" + k).value.trim());
   CHECK.forEach(k => body[k] = $("#" + k).checked);
   $("#goBtn").disabled = true;
