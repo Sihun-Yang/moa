@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>회의 · 모아</title>
+<style>
+:root{--bg:#f6f5fb; --card:#fff; --line:#e7e4f3; --text:#23203a; --sub:#77738f; --accent:#6c5cf2; --accent-soft:#eeebff;
+  --red:#e5484d; --green:#2f9e6b; --amber:#e08a2c; --blue:#3b82f6;}
+@media (prefers-color-scheme: dark){:root{--bg:#15141f; --card:#1e1c2c; --line:#302d45; --text:#ecebf6; --sub:#a29fbd; --accent:#9d92ff; --accent-soft:#2b2850;}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea{font:inherit;color:var(--text)}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:5px 11px;font-size:12.5px;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+/* 머리 */
+header{padding:10px 14px 8px;border-bottom:1px solid var(--line);background:var(--card)}
+.trow{display:flex;gap:8px;align-items:center}
+#title{flex:1;min-width:0;border:0;background:none;font-size:16px;font-weight:700;padding:2px 0;outline:none}
+#att{width:100%;border:0;background:none;font-size:12px;color:var(--sub);outline:none;padding:1px 0}
+#past{max-width:120px;border:1px solid var(--line);background:var(--card);border-radius:8px;font-size:12px;padding:3px}
+.rec{display:flex;align-items:center;gap:10px;margin-top:6px}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--sub);flex:none}
+.recording .dot{background:var(--red);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+#clock{font:600 20px/1 ui-monospace,Consolas,monospace;letter-spacing:.5px;min-width:70px}
+.meter{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--green),var(--amber));transition:width .25s}
+#stat{font-size:12px;color:var(--sub)}
+/* 시작 전 */
+#intro{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center}
+#intro .big{font-size:17px;padding:14px 28px;border-radius:30px}
+#intro label{font-size:13px;color:var(--sub)}
+.hidden{display:none!important}
+/* 탭 */
+.tabs{display:flex;gap:2px;padding:6px 10px 0;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:6px 12px;border-bottom:2px solid transparent;font-size:13px;color:var(--sub)}
+.tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.tabs button i{font-style:normal;font-size:11px;opacity:.7;margin-left:3px}
+.pane{flex:1;overflow:auto;padding:10px 14px}
+/* 메모 */
+#notes{display:flex;flex-direction:column;gap:2px}
+.ln{display:flex;gap:8px;align-items:flex-start;padding:4px 6px;border-radius:8px}
+.ln:hover{background:var(--accent-soft)}
+.ln .t{font:12px/1.9 ui-monospace,Consolas,monospace;color:var(--sub);flex:none;cursor:default}
+.ln .g{flex:none;font-size:11px;padding:1px 6px;border-radius:6px;margin-top:3px;cursor:pointer;line-height:1.5}
+.g.decision{background:#2f9e6b22;color:var(--green)} .g.todo{background:#3b82f622;color:var(--blue)}
+.g.question{background:#e08a2c22;color:var(--amber)} .g.star{background:#e5484d22;color:var(--red)}
+.g.none{color:var(--sub);opacity:0} .ln:hover .g.none{opacity:.6;border:1px dashed var(--line)}
+.ln .x{flex:1;white-space:pre-wrap;word-break:break-word;outline:none;min-height:1.6em}
+.ln .x:focus{background:var(--card);box-shadow:0 0 0 1px var(--accent);border-radius:4px}
+.ln .del{opacity:0;border:0;background:none;color:var(--sub);font-size:12px}
+.ln:hover .del{opacity:1}
+.empty{color:var(--sub);font-size:13px;padding:20px 6px;line-height:1.9}
+kbd{font:11px ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;background:var(--card)}
+/* 입력 */
+.composer{border-top:1px solid var(--line);background:var(--card);padding:8px 12px 10px}
+.tagbar{display:flex;gap:5px;margin-bottom:6px;flex-wrap:wrap;align-items:center}
+.tagbar .tg{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:2px 10px;font-size:12px}
+.tagbar .tg.on.decision{background:var(--green);border-color:var(--green);color:#fff}
+.tagbar .tg.on.todo{background:var(--blue);border-color:var(--blue);color:#fff}
+.tagbar .tg.on.question{background:var(--amber);border-color:var(--amber);color:#fff}
+.tagbar .tg.on.star{background:var(--red);border-color:var(--red);color:#fff}
+.tagbar .sp{flex:1}
+#moment{border-color:var(--red);color:var(--red)}
+#inp{width:100%;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;min-height:42px;max-height:140px;outline:none}
+#inp:focus{border-color:var(--accent)}
+.hint{font-size:11px;color:var(--sub);margin-top:4px}
+/* 받아쓰기 */
+.cap{display:flex;gap:8px;padding:3px 6px;border-radius:6px;cursor:pointer;font-size:13.5px}
+.cap:hover{background:var(--accent-soft)}
+.cap .t{font:12px/1.9 ui-monospace,Consolas,monospace;color:var(--sub);flex:none}
+.cap.new{animation:flash 1.5s}
+@keyframes flash{from{background:var(--accent-soft)}}
+#liveCap{font-size:12.5px;color:var(--sub);padding:5px 14px;border-top:1px solid var(--line);background:var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+/* 회의록 */
+.mtools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+#minutes{width:100%;min-height:calc(100vh - 260px);border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px 14px;line-height:1.75;outline:none;resize:vertical}
+#mnote{flex:1;min-width:140px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:5px 9px;font-size:12.5px}
+.busy{display:flex;gap:10px;align-items:center;color:var(--sub);padding:30px 6px}
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#23203a;color:#fff;padding:7px 14px;border-radius:10px;font-size:13px;opacity:0;transition:.3s;pointer-events:none}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <div class="trow">
+    <input id="title" placeholder="회의 제목" spellcheck="false">
+    <select id="past" title="지난 회의 보기"><option value="">지난 회의</option></select>
+    <button class="btn" id="pin" title="회의 창을 항상 위에">📌</button>
+  </div>
+  <input id="att" placeholder="참석자 (예: 김OO 책임, 한국대 이OO 교수)" spellcheck="false">
+  <div class="rec" id="recbar">
+    <span class="dot"></span><span id="clock">00:00</span>
+    <div class="meter" title="마이크 소리 크기"><i id="lvl"></i></div>
+    <span id="stat"></span>
+    <button class="btn" id="pauseBtn">⏸ 잠깐 멈춤</button>
+    <button class="btn danger" id="stopBtn">■ 회의 끝</button>
+  </div>
+</header>
+
+<div id="intro" class="hidden">
+  <div style="font-size:40px">🎙️</div>
+  <div>누르면 바로 녹음이 시작돼요.<br><span style="font-size:12.5px;color:var(--sub)">녹음·받아쓰기는 이 PC 안에서만 해요. 회의록 초안만 AI가 글로 써요.</span></div>
+  <button class="btn primary big" id="startBtn">● 회의 녹음 시작</button>
+  <label><input type="checkbox" id="sysAudio" checked> PC 소리도 같이 녹음 (Teams·Zoom 등 온라인 회의 상대 목소리)</label>
+</div>
+
+<div class="tabs" id="tabs">
+  <button data-t="notes" class="on">📝 메모<i id="nN"></i></button>
+  <button data-t="caps">🗣 받아쓰기<i id="nC"></i></button>
+  <button data-t="min">📄 회의록</button>
+</div>
+
+<div class="pane" id="p-notes"><div id="notes"></div></div>
+<div class="pane hidden" id="p-caps"><div id="caps"></div></div>
+<div class="pane hidden" id="p-min"></div>
+
+<div id="liveCap" title="누르면 메모에 넣어요"></div>
+<div class="composer" id="composer">
+  <div class="tagbar">
+    <button class="tg decision" data-g="decision" title="Ctrl+1">✅ 결정</button>
+    <button class="tg todo" data-g="todo" title="Ctrl+2">📌 할 일</button>
+    <button class="tg question" data-g="question" title="Ctrl+3">❓ 질문</button>
+    <button class="tg star" data-g="star" title="Ctrl+4">⭐ 중요</button>
+    <span class="sp"></span>
+    <button class="btn" id="moment" title="방금(10초 전) 나온 말을 중요 표시 — 회의록에 꼭 들어가요 (Ctrl+B)">⭐ 방금 그거!</button>
+  </div>
+  <textarea id="inp" rows="1" placeholder="메모하고 Enter (줄바꿈은 Shift+Enter)" spellcheck="false"></textarea>
+  <div class="hint">시간은 쓰기 시작한 순간으로 찍혀요 · <kbd>Ctrl+1~4</kbd> 꼬리표 · <kbd>/할일</kbd> <kbd>/결정</kbd> <kbd>/질문</kbd> <kbd>!</kbd> 로 시작해도 돼요 · <kbd>↑</kbd> 방금 줄 고치기</div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const TAG = {decision: "✅ 결정", todo: "📌 할 일", question: "❓ 질문", star: "⭐ 중요"};
+const ORDER = ["decision", "todo", "question", "star"];
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  return r.json();
+};
+const toast = (m) => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2600); };
+const fmt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(x).padStart(2, "0"); };
+
+let M = {id: null, status: "", elapsed: 0, lines: [], caps: [], minutes: "", live: false, viewing: false};
+let tag = "", typedAt = null, saveT = null, elapsedBase = {t: 0, at: Date.now()}, onTop = false;
+
+function now() { return M.status === "recording" ? elapsedBase.t + (Date.now() - elapsedBase.at) / 1000 : elapsedBase.t; }
+
+// ───── 탭
+function tab(t) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  ["notes", "caps", "min"].forEach(x => $("#p-" + x).classList.toggle("hidden", x !== t));
+  if (t === "min") renderMin();
+  if (t === "caps") $("#p-caps").scrollTop = 1e9;
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => tab(b.dataset.t));
+
+// ───── 메모
+function renderNotes() {
+  $("#nN").textContent = M.lines.length || "";
+  if (!M.lines.length) {
+    $("#notes").innerHTML = `<div class="empty">아래 칸에 메모하고 <kbd>Enter</kbd>.<br>
+      결정된 건 <b>✅ 결정</b>, 누가 할 일은 <b>📌 할 일</b> 꼬리표를 붙이면 회의록에 그대로 정리돼요.<br>
+      놓친 말이 있으면 <b>⭐ 방금 그거!</b> — 그 순간 녹음을 회의록에 꼭 넣어요.</div>`;
+    return;
+  }
+  $("#notes").innerHTML = M.lines.map((n, i) => `<div class="ln" data-i="${i}">
+    <span class="t">${fmt(n.t)}</span>
+    <span class="g ${n.tag || "none"}" title="눌러서 꼬리표 바꾸기">${n.tag ? TAG[n.tag] : "＋"}</span>
+    <div class="x" contenteditable="${M.viewing && !M.id ? "false" : "true"}" spellcheck="false">${esc(n.text)}</div>
+    <button class="del" title="지우기">✕</button></div>`).join("");
+  $("#notes").querySelectorAll(".ln").forEach(el => {
+    const i = +el.dataset.i;
+    el.querySelector(".g").onclick = () => { const c = M.lines[i].tag || ""; const k = ORDER.indexOf(c);
+      M.lines[i].tag = k === ORDER.length - 1 ? "" : ORDER[k + 1]; renderNotes(); saveNotes(); };
+    const x = el.querySelector(".x");
+    x.onblur = () => { const v = x.innerText.trim(); if (v !== M.lines[i].text) { if (v) M.lines[i].text = v; else M.lines.splice(i, 1); renderNotes(); saveNotes(); } };
+    x.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); x.blur(); $("#inp").focus(); } if (e.key === "Escape") { x.innerText = M.lines[i].text; x.blur(); } };
+    el.querySelector(".del").onclick = () => { M.lines.splice(i, 1); renderNotes(); saveNotes(); };
+  });
+}
+function addLine(text, t, g) {
+  text = (text || "").trim(); if (!text) return;
+  const m = text.match(/^\/(결정|할\s*일|할일|todo|질문|중요)\s*/i);
+  if (m) { g = {"결정": "decision", "질문": "question", "중요": "star"}[m[1]] || "todo"; text = text.slice(m[0].length); }
+  else if (text.startsWith("!")) { g = "star"; text = text.slice(1).trim(); }
+  M.lines.push({t: Math.round(t * 10) / 10, text, tag: g || ""});
+  M.lines.sort((a, b) => a.t - b.t);
+  renderNotes(); saveNotes();
+  $("#p-notes").scrollTop = 1e9;
+}
+function saveNotes() {
+  if (!M.id) return;
+  clearTimeout(saveT);
+  saveT = setTimeout(() => api("/api/meeting/notes", {id: M.id, lines: M.lines}), 600);
+}
+const inp = $("#inp");
+inp.addEventListener("input", () => {
+  if (inp.value && typedAt === null) typedAt = now();
+  if (!inp.value) typedAt = null;
+  inp.style.height = "auto"; inp.style.height = Math.min(140, inp.scrollHeight) + "px";
+});
+inp.addEventListener("keydown", e => {
+  if (e.isComposing) return;
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    if (!M.id) { toast("먼저 회의 녹음을 시작해 주세요"); return; }
+    addLine(inp.value, typedAt ?? now(), tag);
+    inp.value = ""; typedAt = null; inp.style.height = "auto";
+    setTag("");
+  } else if (e.key === "ArrowUp" && !inp.value && M.lines.length) {
+    e.preventDefault();
+    const last = $("#notes").querySelector(".ln:last-child .x"); last?.focus();
+    const r = document.createRange(); r.selectNodeContents(last); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);
+  }
+});
+function setTag(g) {
+  tag = tag === g ? "" : g;
+  document.querySelectorAll(".tg").forEach(b => b.classList.toggle("on", b.dataset.g === tag));
+}
+document.querySelectorAll(".tg").forEach(b => b.onclick = () => { setTag(b.dataset.g); inp.focus(); });
+function moment() {
+  if (!M.id || !M.live) return;
+  addLine("(이 순간 나온 말 — 중요)", Math.max(0, now() - 10), "star");
+  toast("⭐ 방금 나온 말을 중요 표시했어요");
+}
+$("#moment").onclick = moment;
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && ["1", "2", "3", "4"].includes(e.key)) { e.preventDefault(); setTag(ORDER[+e.key - 1]); inp.focus(); }
+  if (e.ctrlKey && (e.key === "b" || e.key === "B")) { e.preventDefault(); moment(); }
+});
+
+// ───── 받아쓰기
+function addCaps(list, fresh) {
+  if (!list.length) return;
+  M.caps.push(...list);
+  $("#nC").textContent = M.caps.length || "";
+  const box = $("#caps"), atEnd = $("#p-caps").scrollHeight - $("#p-caps").scrollTop - $("#p-caps").clientHeight < 60;
+  if (M.caps.length === list.length) box.innerHTML = "";
+  box.insertAdjacentHTML("beforeend", list.map(c => `<div class="cap${fresh ? " new" : ""}" data-t="${c.s}" title="눌러서 메모에 넣기"><span class="t">${fmt(c.s)}</span><span>${esc(c.text)}</span></div>`).join(""));
+  if (atEnd) $("#p-caps").scrollTop = 1e9;
+  const last = M.caps[M.caps.length - 1];
+  $("#liveCap").textContent = M.live ? "🗣 " + last.text : "";
+  $("#liveCap").dataset.t = last.s; $("#liveCap").dataset.x = last.text;
+}
+$("#caps").onclick = e => { const c = e.target.closest(".cap"); if (c && M.id) { addLine("“" + c.lastElementChild.textContent + "”", +c.dataset.t, ""); toast("메모에 넣었어요"); } };
+$("#liveCap").onclick = () => { const d = $("#liveCap").dataset; if (d.x && M.id) { addLine("“" + d.x + "”", +d.t, ""); toast("메모에 넣었어요"); } };
+
+// ───── 회의록
+function renderMin() {
+  const p = $("#p-min");
+  if (M.status === "finishing") { p.innerHTML = `<div class="busy"><div class="spin"></div><span id="minBusy">${esc(M.progress || "정리 중…")}</span></div>`; return; }
+  if (M.live) { p.innerHTML = `<div class="empty">회의를 끝내면(■ 회의 끝) 내 메모와 녹음을 합쳐 회의록 초안을 써요.<br>지금까지 메모 ${M.lines.length}줄 · 받아쓴 말 ${M.caps.length}개</div>`; return; }
+  if (!M.minutes) { p.innerHTML = `<div class="empty">아직 회의록이 없어요. <button class="btn primary" id="mk">회의록 초안 쓰기</button></div>`;
+    $("#mk").onclick = () => regen(""); return; }
+  p.innerHTML = `<div class="mtools">
+      <button class="btn" id="cp">📋 복사</button><button class="btn" id="dx">📄 Word로 열기</button>
+      <button class="btn" id="ml">✉️ 메일 초안</button><button class="btn" id="fd" title="녹음 파일 폴더">📁</button></div>
+    <textarea id="minutes" spellcheck="false">${esc(M.minutes)}</textarea>
+    <div class="mtools" style="margin-top:8px"><input id="mnote" placeholder="고칠 점 (예: 할 일을 사람별로, 더 짧게, 기술 내용 자세히)">
+      <button class="btn" id="rg">↻ 다시 쓰기</button></div>`;
+  const ta = $("#minutes");
+  ta.onblur = () => { if (ta.value !== M.minutes) { M.minutes = ta.value; api("/api/meeting/minutes", {id: M.id, text: ta.value}); toast("고친 내용 저장했어요"); } };
+  $("#cp").onclick = () => { navigator.clipboard.writeText(ta.value); toast("회의록을 복사했어요"); };
+  $("#dx").onclick = async () => { ta.onblur(); const r = await api("/api/meeting/docx", {id: M.id}); toast(r.ok ? "Word 파일로 열었어요" : "Word 저장 실패"); };
+  $("#ml").onclick = async () => { ta.onblur(); const r = await api("/api/meeting/mail", {id: M.id}); toast(r.ok ? "아웃룩 새 메일에 넣었어요 (보내기는 직접)" : "메일 창을 못 열었어요"); };
+  $("#fd").onclick = () => api("/api/meeting/folder", {id: M.id});
+  $("#rg").onclick = () => regen($("#mnote").value);
+}
+async function regen(note) {
+  $("#p-min").innerHTML = `<div class="busy"><div class="spin"></div>회의록 쓰는 중… (1~2분)</div>`;
+  const r = await api("/api/meeting/minutes", {id: M.id, note});
+  if (r.ok) { M.minutes = r.text; toast("회의록 초안을 새로 썼어요"); } else toast("못 썼어요: " + (r.msg || ""));
+  renderMin();
+}
+
+// ───── 상태
+function paint() {
+  document.body.classList.toggle("recording", M.status === "recording");
+  const started = !!M.id;
+  $("#intro").classList.toggle("hidden", started);
+  ["#tabs", "#composer", "#recbar"].forEach(s => $(s).classList.toggle("hidden", !started));
+  if (!started) { ["#p-notes", "#p-caps", "#p-min", "#liveCap"].forEach(s => $(s).classList.add("hidden")); return; }
+  if (["#p-notes", "#p-caps", "#p-min"].every(s => $(s).classList.contains("hidden"))) $("#p-notes").classList.remove("hidden");
+  $("#liveCap").classList.toggle("hidden", !M.live || !M.caps.length);
+  $("#composer").classList.toggle("hidden", !M.live);
+  $("#pauseBtn").classList.toggle("hidden", !M.live);
+  $("#stopBtn").classList.toggle("hidden", !M.live);
+  $("#pauseBtn").textContent = M.status === "paused" ? "▶ 이어서" : "⏸ 잠깐 멈춤";
+  $("#stat").textContent = M.status === "paused" ? "멈춤" : M.status === "finishing" ? (M.progress || "정리 중…")
+    : M.live ? (M.pending > 1 ? `받아쓰는 중 (${M.pending}조각 대기)` : "녹음 중") : (M.meta?.start || "");
+}
+async function poll() {
+  try {
+    const s = await api(`/api/meeting/state?${M.id ? "id=" + M.id + "&" : ""}since=${M.caps.length}`);
+    if (s.id && s.active) {
+      if (s.id !== M.id) await load(s.id);
+      M.status = s.status; M.live = s.status === "recording" || s.status === "paused"; M.pending = s.pending; M.progress = s.progress; M.meta = s.meta;
+      elapsedBase = {t: s.elapsed, at: Date.now()};
+      $("#lvl").style.width = Math.round((s.level || 0) * 100) + "%";
+      addCaps(s.captions || [], true);
+      if (s.error) toast(s.error);
+      if (M.status === "finishing" && !$("#p-min").classList.contains("hidden")) { const b = $("#minBusy"); if (b) b.textContent = s.progress; else renderMin(); }
+    } else if (M.id && (M.status === "finishing" || M.live)) {   // 막 끝남 → 회의록 불러오기
+      const d = await api(`/api/meeting/state?id=${M.id}`);
+      M.status = "done"; M.live = false; M.minutes = d.minutes || "";
+      if (d.segments && d.segments.length > M.caps.length) addCaps(d.segments.slice(M.caps.length), false);
+      $("#lvl").style.width = "0";
+      tab("min"); toast(M.minutes ? "회의록 초안이 나왔어요 📄" : "회의를 마쳤어요");
+    }
+  } catch (e) {}
+  paint();
+  $("#clock").textContent = fmt(M.live ? now() : (M.meta?.duration || elapsedBase.t));
+}
+async function load(id, s) {
+  const d = await api(`/api/meeting/state?id=${id}&since=0`);
+  M = {...M, id, caps: [], lines: [], minutes: "", viewing: !d.active};
+  $("#caps").innerHTML = "";
+  if (d.active) {   // 진행 중인 회의 (창을 다시 열었을 때): 메모·받아쓰기 복구
+    M.meta = d.meta; M.status = d.status; M.live = d.status !== "finishing"; M.lines = d.notes || [];
+    elapsedBase = {t: d.elapsed, at: Date.now()};
+    addCaps(d.captions || [], false);
+  } else {
+    M.meta = d.meta; M.status = "done"; M.live = false; M.lines = d.notes || []; M.minutes = d.minutes || "";
+    addCaps(d.segments || [], false);
+    elapsedBase = {t: d.meta?.duration || 0, at: Date.now()};
+  }
+  $("#title").value = M.meta?.title || ""; $("#att").value = M.meta?.attendees || "";
+  renderNotes(); paint();
+}
+// 메타 저장
+let metaT;
+["#title", "#att"].forEach(s => $(s).addEventListener("input", () => { clearTimeout(metaT); metaT = setTimeout(() => M.id && api("/api/meeting/meta", {id: M.id, title: $("#title").value, attendees: $("#att").value}), 700); }));
+
+async function start() {
+  $("#startBtn").disabled = true; $("#startBtn").textContent = "시작하는 중…";
+  const s = await api("/api/meeting/start", {title: $("#title").value, attendees: $("#att").value, system_audio: $("#sysAudio").checked});
+  M = {id: s.id, status: s.status, live: true, lines: [], caps: [], minutes: "", meta: s.meta, viewing: false};
+  elapsedBase = {t: 0, at: Date.now()};
+  $("#title").value = s.meta.title; $("#att").value = s.meta.attendees || "";
+  $("#caps").innerHTML = ""; renderNotes(); tab("notes"); paint(); inp.focus();
+  toast(s.meta.from_calendar ? "📅 일정에서 회의 이름을 가져왔어요. 녹음 시작!" : "🎙 녹음 시작!");
+}
+$("#startBtn").onclick = start;
+$("#pauseBtn").onclick = async () => { await api("/api/meeting/" + (M.status === "paused" ? "resume" : "pause"), {}); poll(); };
+$("#stopBtn").onclick = async () => {
+  if (!confirm("회의를 끝내고 회의록 초안을 쓸까요?")) return;
+  if (inp.value.trim()) { addLine(inp.value, typedAt ?? now(), tag); inp.value = ""; }
+  clearTimeout(saveT); await api("/api/meeting/notes", {id: M.id, lines: M.lines});
+  await api("/api/meeting/stop", {}); M.status = "finishing"; M.live = false; tab("min"); poll();
+};
+$("#pin").onclick = () => { onTop = !onTop; window.pywebview?.api?.meeting_on_top(onTop); $("#pin").classList.toggle("primary", onTop); };
+$("#past").onchange = async () => {
+  const id = $("#past").value; $("#past").value = "";
+  if (!id) return;
+  if (M.live) { toast("회의 중에는 지난 회의를 열 수 없어요"); return; }
+  await load(id); tab(M.minutes ? "min" : "notes");
+};
+async function loadPast() {
+  const r = await api("/api/meeting/list");
+  $("#past").innerHTML = `<option value="">지난 회의</option>` + r.results.map(m => `<option value="${m.id}">${esc(m.start.slice(5))} ${esc(m.title).slice(0, 24)}</option>`).join("");
+}
+
+(async () => {
+  loadPast();
+  const s = await api("/api/meeting/state");
+  if (s.active) await load(s.id);   // 회의 중에 창을 다시 연 경우
+  else if (new URLSearchParams(location.search).get("start") === "1") { history.replaceState(null, "", "/meeting"); await start(); }
+  paint(); renderNotes();
+  setInterval(poll, 1000);
+  setInterval(() => { if (M.live) $("#clock").textContent = fmt(now()); }, 250);
+})();
+</script>
+</body>
+</html>

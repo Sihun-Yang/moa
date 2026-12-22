@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="mg" cx="38%" cy="32%" r="75%">
+      <stop offset="0" stop-color="#b9c3ff"/><stop offset=".55" stop-color="#8b7dff"/><stop offset="1" stop-color="#6a52f2"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="60" cy="110" rx="30" ry="5" fill="#000" opacity=".12" class="moa-shadow"/>
+  <g class="moa-body">
+    <path d="M60 18 C88 18 104 40 104 64 C104 88 86 104 60 104 C34 104 16 88 16 64 C16 40 32 18 60 18Z" fill="url(#mg)"/>
+    <ellipse cx="43" cy="37" rx="12" ry="6.5" fill="#fff" opacity=".45" transform="rotate(-28 43 37)"/>
+    <g class="moa-eyes">
+      <ellipse cx="46" cy="62" rx="5.2" ry="7" fill="#221e45"/>
+      <ellipse cx="74" cy="62" rx="5.2" ry="7" fill="#221e45"/>
+      <circle cx="47.8" cy="59" r="2" fill="#fff"/><circle cx="75.8" cy="59" r="2" fill="#fff"/>
+    </g>
+    <ellipse cx="35" cy="75" rx="6.5" ry="3.8" fill="#ff8db4" opacity=".75"/>
+    <ellipse cx="85" cy="75" rx="6.5" ry="3.8" fill="#ff8db4" opacity=".75"/>
+    <path class="moa-mouth" d="M53 76 Q60 83 67 76" stroke="#221e45" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <path d="M14 62 C14 30 34 10 60 10 C86 10 106 30 106 62" stroke="#2c2950" stroke-width="5.5" fill="none" stroke-linecap="round"/>
+    <rect x="7" y="54" width="13" height="22" rx="6.5" fill="#2c2950"/>
+    <rect x="100" y="54" width="13" height="22" rx="6.5" fill="#2c2950"/>
+    <path d="M13 74 C14 92 26 97 40 95" stroke="#2c2950" stroke-width="3.6" fill="none" stroke-linecap="round"/>
+    <circle cx="42" cy="95" r="4.5" fill="#2c2950"/>
+  </g>
+</svg>

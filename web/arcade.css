@@ -1,0 +1,26 @@
+#capsules .capsule-sky{background:radial-gradient(ellipse at 50% 28%,#9679fc,#5941b8 62%,#38316c);border-radius:18px;color:white;text-align:center;padding:15px 6px 12px;overflow:hidden}
+.capsule-sky small,.capsule-sky b{display:block;color:white}
+.capsule-sky small{font-size:11px;opacity:.94}
+.capsule-actions{display:flex;justify-content:center;gap:6px;margin:10px 0}
+#capsules .capsule-actions button{padding:7px 10px;background:#fff0cb;color:#543979;border:none;font-weight:800}
+#capsules .capsule-actions button:disabled{opacity:.48;cursor:default}
+.capsule-ball{margin:2px auto 12px;font-size:26px;line-height:62px;width:62px;height:62px;border-radius:50%;border:3px solid white;background:radial-gradient(circle at 30% 20%,white 0 6%,transparent 8%),linear-gradient(#b3ebff 0 44%,#fff 45% 54%,#ff8eaf 55%);color:#ffbc2f;text-shadow:0 0 4px white;box-shadow:inset -6px -8px 8px #8c469b40,0 6px 0 #38246d36,0 0 19px #fff8}
+#capsules .score,.mission{font-size:12px;line-height:1.6;margin:8px 0}
+.arc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px auto}
+.arc-grid button{border-radius:13px;font-size:24px;padding:8px;background:var(--card);color:var(--accent);box-shadow:0 3px 0 var(--line)}
+.arc-grid button.lit,.arc-grid button:active{background:#ffca66;transform:scale(1.08);box-shadow:0 0 12px #ffdc7b}
+.item-c small{font-size:10px;color:var(--sub)}
+.item-c[data-tier="희귀"] small{color:#9375eb}
+.item-c[data-tier="전설"] small{color:#d48716;font-weight:800}
+.item-c[data-tier="전설"]{background:linear-gradient(155deg,#ffcc6940,var(--card2));border-color:#f4b545}
+#ptabs button[data-t="draw"]:not(.on){background:#fce5ad;color:#654017}
+@media(prefers-reduced-motion:no-preference){
+.rolling{animation:moa-roll .19s alternate infinite}
+.revealed .item-c{animation:moa-open .55s both}
+.revealed .item-c:nth-child(2){animation-delay:.08s}
+.revealed .item-c:nth-child(3){animation-delay:.16s}
+.revealed .item-c:nth-child(4){animation-delay:.24s}
+.revealed .item-c:nth-child(5){animation-delay:.32s}
+}
+@keyframes moa-roll{from{transform:rotate(-24deg) translateX(-5px)}to{transform:rotate(24deg) translateX(5px)}}
+@keyframes moa-open{0%{transform:translateY(10px) scale(.4);opacity:.2}65%{transform:scale(1.08)}100%{transform:scale(1)}}

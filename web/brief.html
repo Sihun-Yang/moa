@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>아침 브리핑</title>
+<style>
+:root{--bg:#f6f5fb; --card:#fff; --line:#e7e4f3; --text:#23203a; --sub:#77738f; --accent:#6c5cf2; --accent-soft:#eeebff; --sun:#ffb648;}
+@media (prefers-color-scheme: dark){:root{--bg:#15141f; --card:#1e1c2c; --line:#302d45; --text:#ecebf6; --sub:#a29fbd; --accent:#9d92ff; --accent-soft:#2b2850;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14.5px/1.7 "Pretendard","Malgun Gothic",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:22px 26px 10px}
+header img,header .moa-pic svg{width:64px;height:64px}
+header .moa-pic{width:64px;height:64px;flex:none;display:grid;place-items:center}
+header .moa-pic svg{overflow:visible}
+header h1{margin:0;font-size:20px;letter-spacing:-.4px}
+header span{color:var(--sub);font-size:13px}
+.again{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:6px 12px;cursor:pointer;font:inherit;font-size:12.5px}
+.again:hover{border-color:var(--accent);color:var(--accent)}
+main{padding:6px 26px 30px;max-width:760px}
+.sec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin:12px 0}
+.sec h2{font-size:15.5px;margin:0 0 6px}
+.sec h3{font-size:14px;margin:12px 0 4px;color:var(--accent)}
+.sec p{margin:4px 0}
+.sec ul{margin:4px 0;padding-left:20px}
+.sec li{margin:3px 0}
+.sec.first{background:linear-gradient(135deg,#fff4dd,#fff 60%);border-color:#ffe2a8}
+@media (prefers-color-scheme: dark){.sec.first{background:linear-gradient(135deg,#3a2f1a,var(--card) 60%);border-color:#5a4521}}
+.ref{display:inline-block;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:0 6px;font-size:12px;font-weight:600;cursor:pointer}
+.ref:hover{background:var(--accent);color:#fff}
+.news{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.news:first-of-type{border-top:0}
+.news .s{flex:1;min-width:0}
+.news .s b{display:block;font-size:13.5px}
+.news .s small{color:var(--sub);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:9px;padding:5px 11px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.wait{color:var(--sub);text-align:center;padding:60px 20px}
+.dots i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin:0 2px;animation:dt 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dt{0%,60%,100%{opacity:.3}30%{opacity:1}}
+</style>
+</head>
+<body>
+<header>
+  <div class="moa-pic" id="moaPic"><img src="/assets/moa.png" alt=""></div>
+  <div><h1 id="title">아침 브리핑</h1><span id="sub"></span></div>
+  <button class="again" id="again">↻ 다시 만들기</button>
+</header>
+<script src="/look.js"></script>
+<main id="main"><div class="wait"><span class="dots"><i></i><i></i><i></i></span><br>불러오는 중…</div></main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api = async (p, b) => (await fetch(p, b === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b)})).json();
+const W = "일월화수목금토";
+// 모아 그림: 키우기에서 입힌 모습을 따라감 (못 읽으면 기본 그림)
+let moaEq = "";
+async function loadMoaLook() {
+  try {
+    const eq = (await (await fetch("/api/game/look")).json()).equip || {};
+    if (!window.MoaLook || JSON.stringify(eq) === moaEq) return;
+    moaEq = JSON.stringify(eq); $("#moaPic").innerHTML = MoaLook.icon("bm", eq);
+  } catch (e) {}
+}
+loadMoaLook(); window.addEventListener("focus", loadMoaLook);
+
+function inline(s) { return s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[#(\d+)\]/g, '<a class="ref" data-id="$1">#$1</a>'); }
+function render(md) {
+  // ## 마다 카드 하나
+  const secs = esc(md).split(/\n(?=## )/);
+  return secs.map((sec, i) => {
+    const out = []; let list = null;
+    for (const line of sec.split("\n")) {
+      const li = line.match(/^\s*[-*]\s+(.*)/);
+      if (li) { (list = list || []).push(`<li>${inline(li[1])}</li>`); continue; }
+      if (list) { out.push(`<ul>${list.join("")}</ul>`); list = null; }
+      if (/^## /.test(line)) out.push(`<h2>${inline(line.slice(3))}</h2>`);
+      else if (/^### /.test(line)) out.push(`<h3>${inline(line.slice(4))}</h3>`);
+      else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    }
+    if (list) out.push(`<ul>${list.join("")}</ul>`);
+    return `<div class="sec ${i === 0 ? "first" : ""}">${out.join("")}</div>`;
+  }).join("");
+}
+
+async function load() {
+  const r = await api("/api/morning");
+  const b = r.brief, d = new Date();
+  $("#title").textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${W[d.getDay()]}요일 아침 브리핑`;
+  if (!b || b.status !== "ready") {
+    $("#sub").textContent = "";
+    $("#main").innerHTML = `<div class="wait"><span class="dots"><i></i><i></i><i></i></span><br>${b && b.status === "waiting" ? "뉴스 브리핑 메일을 기다리는 중이에요…" : b && b.status === "running" ? "브리핑을 쓰는 중이에요…" : "아직 오늘 브리핑이 없어요. 「다시 만들기」를 누르면 바로 만들어요."}</div>`;
+    setTimeout(load, 5000); return;
+  }
+  $("#sub").textContent = `${b.created.slice(11)} 작성`;
+  const news = (r.news || []).map(n => `<div class="news"><div class="s"><b>${esc(n.subject)}</b><small>${esc(n.received.slice(11, 16))} 도착 · ${esc(n.summary)}</small></div>
+    ${n.files.map((f, i) => `<button class="btn" data-path="${esc(f.path)}">원문 열기</button>`).join("")}
+    <button class="btn" data-mail="${n.id}">메일</button></div>`).join("");
+  $("#main").innerHTML = render(b.content) + (news ? `<div class="sec"><h2>📎 오늘 온 브리핑 원문</h2>${news}</div>` : "");
+  document.querySelectorAll(".ref,[data-mail]").forEach(a => a.onclick = () => openMail(+(a.dataset.id || a.dataset.mail)));
+  document.querySelectorAll("[data-path]").forEach(a => a.onclick = async () => {
+    const old = a.textContent; a.textContent = "여는 중…"; a.disabled = true;
+    try {
+      const r = await api("/api/news/open", {path: a.dataset.path});
+      a.textContent = r.ok ? "열었어요 ✓" : "못 열었어요";
+      if (!r.ok) { await load(); return; }   // 파일 위치가 바뀌었으면 목록을 새로 받아 다시 누를 수 있게
+    } catch (e) { a.textContent = "모아가 꺼져 있어요"; }
+    setTimeout(() => { a.textContent = old; a.disabled = false; }, 2000);
+  });
+}
+function openMail(id) {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.open_mail(null, false, id);
+  else window.open("/?open=" + id);
+}
+$("#again").onclick = async () => {
+  $("#main").innerHTML = '<div class="wait"><span class="dots"><i></i><i></i><i></i></span><br>새로 쓰는 중이에요… (20초쯤)</div>';
+  await api("/api/morning/generate", {});
+  const poll = async () => { const s = await api("/api/status"); if (s.job.running) return setTimeout(poll, 2000); load(); };
+  setTimeout(poll, 1500);
+};
+load();
+</script>
+</body>
+</html>

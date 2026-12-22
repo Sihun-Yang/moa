@@ -1,0 +1,14 @@
+# 모아가 쓰는 부품. 설치.bat 이 이 목록대로 깔아 줍니다. (Python 3.12 또는 3.13)
+pywebview==6.2.1
+pywin32==312
+PyMuPDF==1.28.0
+python-docx==1.2.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+reportlab==5.0.1
+pillow==12.3.0
+numpy==2.5.2
+holidays==0.111
+olefile==0.47
+SoundCard==0.4.6
+faster-whisper==1.2.1
