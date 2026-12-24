@@ -34,6 +34,9 @@ def inspect(mail, draft, today=None):
         year = int(y) if y else today.year
         try:
             dt = datetime.date(year+2000 if year < 100 else year, int(mo), int(d))
+            if not y:   # 연도를 안 쓴 날짜는 가장 그럴듯한 해로 (12월에 쓴 '1월 6일'은 다음 해)
+                from . import tasks
+                dt = tasks.guess_year(int(mo), int(d), today) or dt
         except ValueError:
             notes.append(f"{m[0]} 날짜가 달력에 없어요.")
             continue

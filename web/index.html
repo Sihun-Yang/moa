@@ -10,12 +10,12 @@
   --bg:#f3f4f7; --card:#fff; --line:#e4e6ec; --text:#1b2030; --sub:#6b7280; --faint:#9aa1ad;
   --accent:#4f5bd5; --accent2:#7b5cf0; --accent-soft:#eceefe; --me:#4f5bd5; --me-text:#fff;
   --red:#e5484d; --red-soft:#fdecec; --amber:#d9822b; --amber-soft:#fdf2e5; --green:#2f9e6b; --mark:#fff0a0;
-  --shadow:0 1px 2px rgba(20,24,40,.05),0 4px 16px rgba(20,24,40,.05);
+  --shadow:0 1px 2px rgba(20,24,40,.05),0 4px 16px rgba(20,24,40,.05); --paper:#fff; --paper-line:#dfe2ea;
 }
 @media (prefers-color-scheme: dark){
   :root{--bg:#121419; --card:#1b1e25; --line:#2a2e38; --text:#e7e9ee; --sub:#9aa1ad; --faint:#6b7280;
     --accent:#8b93ff; --accent2:#a78bfa; --accent-soft:#252a45; --me:#5b64e0; --red-soft:#3a2224; --amber-soft:#3a2e20; --mark:#5c5220;
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.2);}
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.2); --paper:#22262f; --paper-line:#333846;}
 }
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -143,7 +143,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px}
 .ctabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .ctabs button i{font-style:normal;opacity:.7;margin-left:3px}
 .tag.dr{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
-.mail .body{white-space:pre-wrap;word-break:break-word;padding-top:16px;border-top:1px solid var(--line);font-size:14.5px;line-height:1.75;max-width:980px}
+.mail .body{white-space:pre-wrap;word-break:break-word;margin-top:14px;padding:22px 26px;background:var(--paper);border:1px solid var(--paper-line);border-radius:12px;box-shadow:var(--shadow);font-size:15.5px;line-height:1.8;max-width:860px}
 .empty{color:var(--sub);text-align:center;padding:40px 20px}
 .welcome{max-width:620px;margin:0 auto}
 .welcome h3{margin:4px 0 4px;font-size:18px}
@@ -178,7 +178,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
 .log{font:11.5px/1.6 Consolas,monospace;color:var(--sub);white-space:pre-wrap;max-height:180px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px 10px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:13px;display:none;z-index:30}
 .toast.on{display:block}
-@media (max-width:980px){#chatSplit{display:none}.wrap.nochat{grid-template-columns:1fr}.wrap{grid-template-columns:1fr}.panel{display:none}.panel.show{display:flex;position:fixed;inset:66px 0 0 0;z-index:10}}
+@media (max-width:980px){.wrap{grid-template-columns:minmax(0,1fr) 9px var(--chatW,minmax(250px,30%))}}   /* 좁아도 메일 목록·본문은 항상 보인다 */
 .prew{display:flex;flex-direction:column}.prew .cp{align-self:flex-end;margin:4px 0 -2px;border:0;border-radius:8px;padding:3px 9px;font-size:11.5px;background:rgba(127,127,160,.25);color:inherit;cursor:pointer;opacity:.75}.prew .cp:hover{opacity:1}
 #libBox{width:min(870px,94vw);height:min(730px,91vh);padding:0;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);box-shadow:0 22px 72px #10152d40}
 #libBox[open]{display:flex;flex-direction:column}
@@ -243,6 +243,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
     <div style="display:flex;align-items:center"><h3>설정</h3><button class="icon-btn" style="margin-left:auto" id="closeSettings">✕</button></div>
     <div class="sec"><h4>비서</h4>
       <div class="field"><label>비서 이름</label><input id="sName" style="width:140px"></div>
+      <div class="field"><label>화면 색</label><select id="sTheme"><option value="light">밝게</option><option value="dark">어둡게</option><option value="system">윈도우 설정 따라가기</option></select><span class="sub">메일 창·위젯·회의·브리핑 창 모두에 적용돼요</span></div>
       <div class="field"><label>내 정보</label><button class="btn" id="sSetup">내 정보·자동 기능 고치기</button><span class="sub">이름·회사·직함, 초안 미리 쓰기, 연결 확인</span></div>
       <div class="field"><label>버전</label><span id="sVer" class="sub"></span><button class="btn" id="sUpd">업데이트 확인</button></div>
       <div class="field"><label>AI 사용</label><label><input type="checkbox" id="sAi"> Claude 구독으로 연결</label></div>
@@ -264,7 +265,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="field"><label>자동 점검</label><span id="schedState" class="sub"></span><button class="btn" id="schedOn">켜기</button><button class="btn" id="schedOff">끄기</button></div>
       <div class="field"><label>새 메일 AI 판단</label><label><input type="checkbox" id="sTriage"> 점검 때 우선순위·회의 일정까지 보기 (AI 사용량 늘어남)</label></div>
       <div class="field"><label>회의 일정</label><label><input type="checkbox" id="sMeet"> 회의 소집 메일이면 아웃룩 일정에 넣기</label> · <input type="number" id="sRemind" style="width:60px"> 분 전 알림</div>
-      <div class="field"><label>생각 깊이</label><select id="sEffort"><option value="low">빠르게</option><option value="medium">보통 (추천)</option><option value="high">깊게 (느림)</option></select><span class="sub">메일·일정·첨부를 직접 찾아보며 답할 때 얼마나 꼼꼼히 볼지</span></div>
+      <div class="field"><label>생각 깊이</label><select id="sAEffort"><option value="low">빠르게</option><option value="medium">보통 (추천)</option><option value="high">깊게 (느림)</option></select><span class="sub">메일·일정·첨부를 직접 찾아보며 답할 때 얼마나 꼼꼼히 볼지</span></div>
       <div class="field"><label><input type="checkbox" id="sWeb"> 인터넷 검색도 쓰기</label><span class="sub">시세·뉴스·규격처럼 최신 정보가 필요하면 웹에서 찾아요 (회사 메일 내용은 검색어에 넣지 않아요)</span></div>
       <div class="field"><label><input type="checkbox" id="sVoiceSend"> 🎤 말로 시키면 바로 보내기</label><span class="sub">꺼 두면(기본) 받아 적은 글을 입력칸에 넣어 두고, 확인한 뒤 Enter 로 보내요 (사무실에선 옆 사람 말이 섞일 수 있어서). 단축키는 어디서든 <b>Ctrl+Shift+Space</b> (다른 프로그램이 쓰고 있으면 Ctrl+Alt+M)</span></div>
       <div class="field"><label><input type="checkbox" id="sAutoMem"> 대화에서 알아서 기억하기</label><span class="sub">"기억해"라고 하지 않아도 신상·선호·"앞으로는 ~" 같은 말을 기억해요. "기억 목록"으로 보고 지울 수 있어요</span></div>
@@ -279,6 +280,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
 <div class="toast" id="toast"></div>
 
 <script src="/translate.js"></script>
+<script src="/mailtext.js"></script>
 <script src="/tasks.js"></script>
 <script src="/look.js"></script>
 <script>
@@ -345,8 +347,10 @@ const api = async (path, body) => {
 };
 const toast = (t, ms=3500) => { const e = $("#toast"); e.textContent = t; e.classList.add("on"); setTimeout(() => e.classList.remove("on"), ms); };
 
-let history = JSON.parse(localStorage.getItem("mb_history") || "[]");
-let conv = localStorage.getItem("mb_conv") || (() => { const c = Date.now().toString(36); localStorage.setItem("mb_conv", c); return c; })();
+// 옆 대화는 남기지 않는다: 메일 창을 닫았다 열면(모아를 껐다 켜도) 늘 빈 대화로 시작한다. 예전에 저장해 둔 것도 지운다.
+localStorage.removeItem("mb_history"); localStorage.removeItem("mb_conv");
+let history = [];
+let conv = Date.now().toString(36);
 let ctx = {last_conditions: null, shown: [], selected: null};
 let current = null;  // 오른쪽 목록 데이터
 let busy = false;
@@ -396,7 +400,7 @@ function addMsg(role, text, actions, save = true) {
     });
   }
   box.appendChild(d); box.scrollTop = box.scrollHeight;
-  if (save) { history.push({role, text}); history = history.slice(-40); localStorage.setItem("mb_history", JSON.stringify(history)); }
+  if (save) { history.push({role, text}); history = history.slice(-40); }
   return d;
 }
 const PHASES = ["부탁을 이해하는 중", "메일함을 뒤지는 중", "메일을 읽는 중", "정리하는 중", "거의 다 됐어요"];
@@ -491,7 +495,8 @@ function hl(text, terms) {
 }
 const prio = p => p === 1 ? '<span class="tag p1">긴급</span>' : p === 2 ? '<span class="tag p2">중요</span>' : "";
 function sdate(d) {
-  if (!d) return ""; const now = new Date(); const today = now.toISOString().slice(0, 10);
+  if (!d) return ""; const now = new Date(), p2 = n => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;   // 내 PC 시각의 오늘 (세계 표준시로 보면 오전 9시 전에는 어제가 된다)
   if (d.slice(0, 10) === today) return d.slice(11, 16);
   return (+d.slice(0, 4) === now.getFullYear() ? "" : d.slice(2, 4) + ".") + d.slice(5, 10).replace("-", ".");
 }
@@ -537,6 +542,11 @@ function showList(p) {
   };
   $("#pBody").querySelectorAll(".ctabs button").forEach(b => b.onclick = () => { curCat = b.dataset.c; applyCat(); });
   if (p.folder) applyCat();
+  if (p.keepView) {   // 목록만 새로 고칠 때: 열어 둔 메일 화면(고치던 답장 초안·요약·번역)은 그대로 둔다
+    $("#pView").replaceWith(p.keepView);
+    document.querySelector(`.row[data-id="${p.keepSel}"]`)?.classList.add("sel");
+    return;
+  }
   if (p.keepSel && (p.results || []).some(r => r.id === p.keepSel)) { openMail(p.keepSel, true); return; }
   const first = best.length ? best[0] : (p.results || [])[0]?.id;
   if (first) openMail(first, true);
@@ -551,8 +561,9 @@ async function showFolder(kind, keep) {
   const r = await api(`/api/search?folder=${kind}&loc=${arc ? "" : "server"}&limit=500`);
   const results = r.results || [];
   const prevSel = ctx.selected, prevScroll = keep ? (document.querySelector(".plist")?.scrollTop || 0) : 0;
+  const view = keep && prevSel && results.some(x => x.id === prevSel) && $("#pView .mail") ? $("#pView") : null;
   showList({title: kind === "sent" ? "📤 보낸 편지함" : "📥 받은 편지함", results, total: r.total || results.length,
-    cond: arc ? "회사 서버 + PC 보관" : "회사 서버에 있는 메일", folder: kind, keepSel: keep ? prevSel : null});
+    cond: arc ? "회사 서버 + PC 보관" : "회사 서버에 있는 메일", folder: kind, keepSel: keep ? prevSel : null, keepView: view});
   if (keep && document.querySelector(".plist")) document.querySelector(".plist").scrollTop = prevScroll;
 }
 document.querySelectorAll("#fbar [data-f]").forEach(b => b.onclick = () => showFolder(b.dataset.f));
@@ -591,7 +602,7 @@ async function openMail(id, quiet) {
       <button class="chip" id="openOl">아웃룩에서 열기</button>
     </div>
     ${m.folder_kind === "inbox" ? draftBox(m) : ""}
-    <div class="body">${hl(m.body || "", terms)}</div></div>`;
+    <div class="body">${hl(window.MailText ? MailText.tidy(m.body) : (m.body || ""), terms)}</div></div>`;
   $("#pView").scrollTop = 0;
   $("#pView").querySelectorAll("[data-s]").forEach(b => b.onclick = () => send(b.dataset.s));
   $("#openOl").onclick = () => api("/api/open", {id}).then(() => toast("아웃룩에서 열었어요")).catch(e => toast("열지 못했어요: " + e.message));
@@ -660,6 +671,7 @@ async function loadAtts(id) {
     try {
       const res = await api("/api/attach", {id, idx: +b.dataset.i || 0, action: act});
       if (res.ok === false) toast(res.msg || "실패했어요");
+      else if (res.blocked) toast(res.msg || "열지 않고 폴더만 열었어요");
       else toast(act === "open" ? "파일을 열었어요" : act === "save" ? "다운로드 폴더에 저장했어요" : `다운로드\\모아_첨부 에 ${res.count}개 저장했어요`);
     } catch (e) { toast("실패했어요: " + e.message); }
     b.disabled = false; b.textContent = old;
@@ -737,14 +749,14 @@ $("#cap").onclick = async () => showUsage(lastUsage || await loadCap(true));
 // ───────── 설정 ─────────
 async function openSettings() {
   const c = await api("/api/settings");
-  $("#sName").value = c.assistant_name; $("#sAi").checked = c.ai_enabled; $("#sModel").value = c.ai_model; $("#sAModel").value = c.analysis_model; $("#sEffort").value = c.ai_effort || "medium";
+  $("#sName").value = c.assistant_name; $("#sTheme").value = c.theme || "light"; $("#sTheme").dataset.was = $("#sTheme").value; $("#sAi").checked = c.ai_enabled; $("#sModel").value = c.ai_model; $("#sAModel").value = c.analysis_model; $("#sEffort").value = c.ai_effort || "medium";
   $("#sKeep").value = c.keep_days; $("#sQuota").value = c.quota_mb; $("#sAuto").checked = c.auto_archive; $("#sWarn").value = c.warn_percent; $("#sAutoPct").value = c.auto_archive_percent;
   $("#sPst").value = c.pst_path; $("#sTriage").checked = c.auto_triage; $("#sMeet").checked = c.meeting_auto_add;
   $("#sRemind").value = c.meeting_reminder_minutes; $("#sUrgent").checked = c.notify_urgent;
   $("#sSig").innerHTML = `<option value="auto">자동 (한글 메일은 국문, 영어 메일은 영문)</option><option value="none">넣지 않기</option>` +
     (c._signatures || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
   $("#sSig").value = c.mail_signature || "auto";
-  $("#sEffort").value = c.agent_effort || "medium"; $("#sWeb").checked = c.agent_web !== false; $("#sAutoMem").checked = c.auto_memory !== false; $("#sVoiceSend").checked = !!c.voice_auto_send;
+  $("#sAEffort").value = c.agent_effort || "medium"; $("#sWeb").checked = c.agent_web !== false; $("#sAutoMem").checked = c.auto_memory !== false; $("#sVoiceSend").checked = !!c.voice_auto_send;
   const s = await api("/api/status"); $("#sStartup").checked = s.startup; $("#schedState").innerHTML = s.schedule.check ? '<b style="color:var(--green)">켜짐</b>' : "꺼짐";
   api("/api/update").then(verText).catch(() => {});
   const l = await api("/api/log"); $("#log").textContent = l.lines.join("\n");
@@ -775,12 +787,15 @@ $("#sSetup").onclick = () => { const p = window.pywebview && window.pywebview.ap
 $("#closeSettings").onclick = () => $("#modal").classList.remove("on");
 $("#modal").onclick = e => { if (e.target.id === "modal") $("#modal").classList.remove("on"); };
 $("#saveSettings").onclick = async () => {
-  await api("/api/settings", {assistant_name: $("#sName").value || "모아", ai_enabled: $("#sAi").checked, ai_model: $("#sModel").value,
-    analysis_model: $("#sAModel").value, ai_effort: $("#sEffort").value, keep_days: +$("#sKeep").value, quota_mb: +$("#sQuota").value, auto_archive: $("#sAuto").checked,
-    auto_archive_percent: +$("#sAutoPct").value, warn_percent: +$("#sWarn").value, pst_path: $("#sPst").value, auto_triage: $("#sTriage").checked,
-    meeting_auto_add: $("#sMeet").checked, meeting_reminder_minutes: +$("#sRemind").value, notify_urgent: $("#sUrgent").checked, mail_signature: $("#sSig").value,
-    agent_effort: $("#sEffort").value, agent_web: $("#sWeb").checked, auto_memory: $("#sAutoMem").checked, voice_auto_send: $("#sVoiceSend").checked});
+  const num = id => $(id).value.trim() === "" ? null : +$(id).value;   // 빈칸을 0으로 저장하지 않는다 (서버가 되돌려 보낸다)
+  try { await api("/api/settings", {assistant_name: $("#sName").value || "모아", theme: $("#sTheme").value, ai_enabled: $("#sAi").checked, ai_model: $("#sModel").value,
+    analysis_model: $("#sAModel").value, ai_effort: $("#sEffort").value, keep_days: num("#sKeep"), quota_mb: num("#sQuota"), auto_archive: $("#sAuto").checked,
+    auto_archive_percent: num("#sAutoPct"), warn_percent: num("#sWarn"), pst_path: $("#sPst").value, auto_triage: $("#sTriage").checked,
+    meeting_auto_add: $("#sMeet").checked, meeting_reminder_minutes: num("#sRemind"), notify_urgent: $("#sUrgent").checked, mail_signature: $("#sSig").value,
+    agent_effort: $("#sAEffort").value, agent_web: $("#sWeb").checked, auto_memory: $("#sAutoMem").checked, voice_auto_send: $("#sVoiceSend").checked});
+  } catch (e) { toast("저장하지 못했어요. " + e.message, 7000); return; }
   await api("/api/startup", {on: $("#sStartup").checked});
+  if ($("#sTheme").value !== $("#sTheme").dataset.was) { location.reload(); return; }   // 화면 색을 바꿨으면 새 색으로 다시 그린다
   $("#modal").classList.remove("on"); toast("저장했어요"); $("#botName").textContent = $("#sName").value || "모아";
 };
 $("#schedOn").onclick = async () => { const r = await api("/api/schedule", {action: "on"}); toast(r.message); openSettings(); };
@@ -792,7 +807,7 @@ window.send = send; window.openMail = openMail; window.openSettings = openSettin
 if (localStorage.getItem("mb_nochat") === "1") $(".wrap").classList.add("nochat");
 $("#btnChat").onclick = () => { const on = $(".wrap").classList.toggle("nochat"); localStorage.setItem("mb_nochat", on ? "1" : "0"); if (!on) $("#input").focus(); };
 Panes.bindChat();
-$("#btnNew").onclick = () => { history = []; localStorage.removeItem("mb_history"); conv = Date.now().toString(36); localStorage.setItem("mb_conv", conv); ctx = {last_conditions: null, shown: [], selected: null}; $("#msgs").innerHTML = ""; start(); };
+$("#btnNew").onclick = () => { history = []; conv = Date.now().toString(36); ctx = {last_conditions: null, shown: [], selected: null}; $("#msgs").innerHTML = ""; start(); };
 
 // ───────── 시작 ─────────
 async function start() {
@@ -802,17 +817,15 @@ async function start() {
   statusText = `메일 ${(s.stats.total || 0).toLocaleString()}통을 알고 있어요` + (s.ai ? "" : " · AI 꺼짐");
   setBusy(false);
   showWelcome();
-  if (history.length) {
-    history.forEach(h => addMsg(h.role, h.text, null, false));
-    const g = document.createElement("div"); g.className = "sub"; g.style.cssText = "text-align:center;margin:4px 0 14px";
-    g.textContent = "— 지난 대화 —"; $("#msgs").appendChild(g);
-  }
   const q = new URLSearchParams(location.search);
   if (q.get("settings")) openSettings();
   const gr = await api("/api/greeting");
   addMsg("bot", gr.reply, gr.usage_percent >= 60 ? [{label: "🧹 정리할 메일 보기", send: "메일 정리해줘"}] : null, false);
   loadCap();
-  if (q.get("ask")) send(q.get("ask"));
+  // 위젯에서 넘긴 글: 주소에는 한 번짜리 표(k)만 있고, 글은 모아가 그 표를 맞다고 할 때만 받는다 (남이 만든 링크로는 아무것도 못 시킨다)
+  let ask = "";   // (이 화면의 history 는 대화 기록 변수라, 주소를 고칠 때는 window.history 로 쓴다)
+  if (q.get("k")) { const k = q.get("k"); q.delete("k"); window.history.replaceState(null, "", "/" + (q.toString() ? "?" + q : "")); try { ask = (await api("/api/launch", {k})).ask || ""; } catch (e) {} }
+  if (ask) send(ask);
   else if (!q.get("settings")) { await showFolder("inbox"); if (q.get("open")) openMail(+q.get("open")); }
   if (q.get("tasks")) MoaTasks.open();
   window.history.replaceState(null, "", "/");

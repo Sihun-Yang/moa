@@ -39,12 +39,32 @@ DUE_END = r"(?:까지|이내|내로|내에|이전|전까지|중으로|중에(?!�
 
 def _ymd(y, mo, d, sent):
     year = int(y) if y else sent.year
-    if not y and sent.month == 12 and int(mo) == 1:
-        year += 1
     try:
-        return date(year if year >= 100 else year+2000, int(mo), int(d))
+        got = date(year if year >= 100 else year+2000, int(mo), int(d))
     except ValueError:
-        return None
+        if y or (int(mo), int(d)) != (2, 29):
+            return None
+        got = None
+    if y:
+        return got
+    return guess_year(int(mo), int(d), sent) or got
+
+
+def guess_year(mo, d, base):
+    """연도를 안 쓴 날짜: 보낸 날에서 가장 그럴듯한 해. 12월에 쓴 '2월 10일'은 다음 해, 1월에 쓴 '12월 28일'은 지난해."""
+    base = base.date() if hasattr(base, "date") else base
+    best = None
+    for year in (base.year, base.year + 1, base.year - 1):
+        try:
+            c = date(year, mo, d)
+        except ValueError:
+            continue
+        gap = (c - base).days
+        if -60 <= gap <= 300:   # 두 달 전까지는 '지난 기한', 그보다 더 전이면 다음 해로 본다
+            return c
+        if best is None:
+            best = c
+    return best
 
 
 def deadline(line, sent):

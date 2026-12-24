@@ -118,7 +118,19 @@ def parse_json(text):
         return json.loads(t, strict=False)
     except Exception:
         pass
+    la, lb = t.find("["), t.rfind("]")
     a, b = t.find("{"), t.rfind("}")
+    if 0 <= la < lb and (a < 0 or la < a):   # 목록이 먼저 나오면 목록 전체를 읽는다 (```json [ … ] ``` 이나 앞말이 붙은 목록)
+        try:
+            return json.loads(t[la:lb + 1], strict=False)
+        except Exception:
+            pass
+        try:
+            got = json.JSONDecoder(strict=False).raw_decode(t[la:])[0]
+            if isinstance(got, list) and (not got or isinstance(got[0], (dict, list))):
+                return got
+        except Exception:
+            pass
     if 0 <= a < b:
         try:
             return json.loads(t[a:b + 1], strict=False)

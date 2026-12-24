@@ -233,7 +233,10 @@ def run(message, history=None, rid=None, extra=""):
             elif ev.get("type") == "result":
                 status, errors = ev.get("api_error_status"), ev.get("errors")
                 result, is_error = ev.get("result"), ev.get("is_error")
-        p.wait(timeout=30)
+        try:
+            p.wait(timeout=30)
+        except subprocess.TimeoutExpired:   # 그대로 올리면 오류 글에 명령줄(지시문·기억)이 통째로 실린다
+            p.kill()
     finally:
         killer.cancel()
     config.log(f"생각 단계: 도구 {len(used)}번 ({', '.join(u.split('__')[-1] for u in used[:12])})")

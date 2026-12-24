@@ -11,7 +11,7 @@ import urllib.parse
 
 import webview
 
-from . import ai, assistant, config, index, morning, outlook
+from . import ai, assistant, config, index, morning, outlook, safe_open
 
 APP_DIR = config.APP_DIR
 ICON = os.path.join(APP_DIR, "assets", "moa.ico")
@@ -24,13 +24,15 @@ GAP = 10   # 위젯과 메일 창 사이
 
 
 def _dark():
-    """윈도우가 어두운 테마인지."""
-    try:
-        import winreg
-        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
-    except Exception:
-        return True
+    """모아 화면이 어두운 색인지 (설정의 화면 색: 밝게·어둡게·윈도우 따라가기)."""
+    return config.dark()
+
+
+def retheme():
+    """화면 색 설정이 바뀌었을 때: 늘 떠 있는 위젯을 새 색으로 다시 그린다 (다른 창은 다음에 열 때 새 색)."""
+    w = STATE.get("widget")
+    if w is not None:
+        w.evaluate_js("location.reload()")
 
 
 def _round_corners(win):
@@ -606,6 +608,27 @@ def _beside_widget(width, height, room=True):
         return None
 
 STATE = {"widget": None, "mail": None, "port": 8765, "mode": "open"}
+_open_lock = threading.RLock()   # 창 열기는 한 번에 하나씩 (타일을 연달아 눌러도 창이 두 개 뜨지 않게)
+_opened_at = {}
+OPEN_GAP = 2.5
+
+
+def _opening(key, wait=False):
+    """그 창을 방금 만들어 아직 뜨는 중인지. wait 면 (전할 것이 있는 부름) 다 뜰 때까지 기다렸다가 아니라고 답한다."""
+    left = OPEN_GAP - (time.time() - _opened_at.get(key, 0))
+    if left <= 0 or STATE.get(key) is None:
+        return False
+    if not wait:
+        return True
+    time.sleep(left)
+    return False
+
+
+def _quiet_js(w, code):
+    try:
+        w.evaluate_js(code)
+    except Exception as e:
+        config.log(f"창에 전하지 못함 ({type(e).__name__})")
 
 
 def _make_room(win, delay=0.6):
@@ -800,6 +823,12 @@ class Api:
         return picked[0] if picked else ""
 
     def open_mail(self, message=None, settings=False, mail_id=None, tasks=False):
+        with _open_lock:
+            if _opening("mail", wait=bool(message or settings or mail_id or tasks)):
+                return True
+            return self._open_mail(message, settings, mail_id, tasks)
+
+    def _open_mail(self, message=None, settings=False, mail_id=None, tasks=False):
         url = f"http://127.0.0.1:{STATE['port']}/"
         w = STATE.get("mail")
         if w is not None:
@@ -824,8 +853,8 @@ class Api:
             except Exception:
                 STATE["mail"] = None
         q = {}
-        if message:
-            q["ask"] = message
+        if message:      # 보낼 글은 주소에 싣지 않는다: 한 번짜리 표만 싣고 화면이 그 표로 글을 받아 간다
+            q["k"] = safe_open.launch_key({"ask": str(message)})
         if settings:
             q["settings"] = "1"
         if mail_id:
@@ -837,9 +866,10 @@ class Api:
         cfg = config.load()
         pos = _beside_widget(1280, 820)
         kw = dict(x=pos[0], y=pos[1], width=pos[2], height=pos[3]) if pos else dict(width=1280, height=820)
-        w = webview.create_window(f"{cfg.get('assistant_name', '모아')} · 메일", url, **kw,
-                                  min_size=(900, 560), background_color="#121419", text_select=True)
+        w = webview.create_window(f"{cfg.get('assistant_name', '모아')} · 메일", url, js_api=self, **kw,   # (통합 검색의 폴더 '찾아보기'가 이 창에서 모아를 부른다)
+                                  min_size=(900, 560), background_color="#121419" if _dark() else "#f3f4f7", text_select=True)
         STATE["mail"] = w
+        _opened_at["mail"] = time.time()
         w.events.closed += lambda: STATE.update(mail=None)
         w.events.shown += lambda: (_set_icon(w), _make_room(w, 1.0))
         return True
@@ -857,7 +887,7 @@ class Api:
                 STATE["brief"] = None
         pos = _beside_widget(640, 860)
         kw = dict(x=pos[0], y=pos[1], width=640, height=pos[3]) if pos else dict(width=640, height=860)
-        w = webview.create_window("아침 브리핑", f"http://127.0.0.1:{STATE['port']}/brief", js_api=self, **kw, min_size=(480, 500), background_color="#15141f", text_select=True)
+        w = webview.create_window("아침 브리핑", f"http://127.0.0.1:{STATE['port']}/brief", js_api=self, **kw, min_size=(480, 500), background_color="#15141f" if _dark() else "#f6f5fb", text_select=True)
         STATE["brief"] = w
         w.events.closed += lambda: STATE.update(brief=None)
         w.events.shown += lambda: (_set_icon(w), _make_room(w, 1.0))
@@ -882,21 +912,30 @@ class Api:
 
     def open_meeting(self, autostart=True):
         """회의 창 (녹음 + 메모). autostart 면 열자마자 녹음 시작."""
+        with _open_lock:
+            if _opening("meeting"):
+                return True
+            return self._open_meeting(autostart)
+
+    def _open_meeting(self, autostart=True):
         w = STATE.get("meeting")
         if w is not None:
             try:
                 w.restore()
                 w.show()
                 _make_room(w)
+                if autostart:   # 창이 이미 열려 있어도 '회의 시작'이면 녹음을 시작한다 (회의 중이면 화면 쪽에서 그냥 둔다)
+                    threading.Thread(target=_quiet_js, args=(w, "window.moaStart && window.moaStart()"), daemon=True).start()
                 return True
             except Exception:
                 STATE["meeting"] = None
         pos = _beside_widget(520, 860)
         kw = dict(x=pos[0], y=pos[1], width=520, height=pos[3]) if pos else dict(width=520, height=860)
-        url = f"http://127.0.0.1:{STATE['port']}/meeting" + ("?start=1" if autostart else "")
+        url = f"http://127.0.0.1:{STATE['port']}/meeting" + ("?k=" + safe_open.launch_key({"start": True}) if autostart else "")
         w = webview.create_window("회의 · 모아", url, js_api=self, **kw, min_size=(420, 520),
-                                  background_color="#15141f", text_select=True, on_top=False)
+                                  background_color="#15141f" if _dark() else "#f6f5fb", text_select=True, on_top=False)
         STATE["meeting"] = w
+        _opened_at["meeting"] = time.time()
         w.events.closed += lambda: STATE.update(meeting=None)
         w.events.shown += lambda: (_set_icon(w), _make_room(w, 1.0))
         return True
@@ -934,8 +973,12 @@ class Api:
         return True
 
     def open_path(self, path):
-        if path and os.path.exists(path):
-            os.startfile(path)
+        """위젯 바로가기 열기: 설정에 넣어 둔 바로가기 경로만 연다 (화면이 넘긴 아무 경로나 열지 않는다)."""
+        mine = {os.path.normcase(os.path.abspath(config.expand(str(s.get("path") or ""))))
+                for s in config.load().get("shortcuts") or [] if isinstance(s, dict) and s.get("path")}
+        full = os.path.abspath(config.expand(str(path or "")))
+        if path and os.path.normcase(full) in mine and os.path.exists(full):
+            os.startfile(full)
             return True
         return False
 

@@ -232,6 +232,7 @@ def swap(new_dir, files, app_dir=None):
             if os.path.isfile(path(app_dir, rel)):
                 os.remove(path(app_dir, rel))
     except Exception:
+        failed = 0
         for rel in touched:
             try:
                 if rel in existed:
@@ -241,7 +242,12 @@ def swap(new_dir, files, app_dir=None):
                 if os.path.isfile(path(app_dir, rel) + ".new"):
                     os.remove(path(app_dir, rel) + ".new")
             except OSError:
-                pass
+                failed += 1
+        if failed:      # 되돌리지 못한 파일이 있으면 그렇다고 말한다 (새것과 옛것이 섞였을 수 있다)
+            config.log(f"업데이트 되돌리기 실패: 파일 {failed}개")
+            raise UpdateError(f"파일을 바꾸다 실패했고, 원래대로 되돌리는 것도 파일 {failed}개에서 실패했어요. "
+                              "모아를 껐다 켠 뒤 다시 업데이트해 주세요. 그래도 안 켜지면 모아를 새로 받아 같은 폴더에 덮어쓰면 돼요 "
+                              "(내 설정·자료가 든 data 폴더는 그대로 남아요).")
         raise UpdateError("파일을 바꾸지 못해 원래대로 되돌렸어요. 모아를 껐다 켠 뒤 다시 시도해 주세요.")
 
 

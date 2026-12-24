@@ -154,7 +154,8 @@ def extract(path):
         except Exception:
             return "", "옛 오피스 파일 (글을 못 뽑음 — xlsx/docx/pptx 로 저장해서 주세요)"
     if ext in TEXT_EXT or _looks_text(path):
-        raw = open(path, "rb").read()
+        with open(path, "rb") as f:
+            raw = f.read()
         for enc in ("utf-8-sig", "cp949", "utf-16"):
             try:
                 return raw.decode(enc), "텍스트"
@@ -211,20 +212,29 @@ def ask(message, file_ids, history=None):
 
 
 def _call_with_read(system, prompt, dirs, timeout=300):
-    """그림·스캔 PDF: Claude 가 파일을 직접 읽게 한다 (읽기 도구만, 업로드 폴더만)."""
+    """그림·스캔 PDF: Claude 가 파일을 직접 읽게 한다 (읽기 도구만, 넘겨준 폴더 안만).
+
+    읽기 도구를 통째로 허용(--allowedTools Read)하면 PC 의 어느 파일이든 읽을 수 있어서, 파일 속에 숨긴 지시문이
+    다른 파일을 읽어 답에 넣게 만들 수 있다. 그래서 허용 규칙을 주지 않고 '묻지 않고 거절'(dontAsk) 모드로 돌린다:
+    작업 폴더(cwd)와 --add-dir 로 넘긴 폴더 안의 읽기만 되고 그 밖은 Claude Code 가 거절한다."""
     cfg = config.load()
+    if not cfg["ai_enabled"]:
+        raise ai.AIError("설정에서 AI 비서가 꺼져 있습니다.")
     exe = config.claude_exe(cfg)
     from . import memory
     system = config.fill(system, cfg) + memory.text()
     cmd = [exe, "-p", "--model", cfg["ai_model"]]
     if cfg.get("ai_effort"):
         cmd += ["--effort", cfg["ai_effort"]]
-    cmd += ["--tools", "Read", "--allowedTools", "Read", "--strict-mcp-config", "--setting-sources", "",
+    cmd += ["--tools", "Read", "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "",
             "--no-session-persistence", "--output-format", "json", "--system-prompt", system]
     for d in sorted(set(dirs)):
         cmd += ["--add-dir", d]
-    p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
-                       cwd=sorted(set(dirs))[0], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+                           cwd=sorted(set(dirs))[0], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:      # 그대로 두면 오류 글에 명령줄(지시문·기억)이 통째로 실린다
+        raise ai.AIError("AI 응답이 너무 늦습니다.")
     try:
         data = json.loads((p.stdout or "").strip())
     except Exception:
@@ -727,10 +737,12 @@ def _office(app_name):
     import win32com.client
     pythoncom.CoInitialize()
     a = win32com.client.DispatchEx(app_name)
-    try:
-        a.DisplayAlerts = False
-    except Exception:
-        pass
+    # 남이 보낸 파일을 열 수 있다: 매크로는 무조건 끄고(3 = 강제로 끔), 열릴 때 도는 이벤트도 끈다.
+    for name, value in (("AutomationSecurity", 3), ("DisplayAlerts", False), ("EnableEvents", False)):
+        try:
+            setattr(a, name, value)
+        except Exception:
+            pass        # 프로그램마다 없는 설정이 있다 (EnableEvents 는 엑셀에만)
     return a
 
 

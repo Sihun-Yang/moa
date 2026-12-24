@@ -201,7 +201,7 @@ function renderNotes() {
     x.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); x.blur(); $("#inp").focus(); } if (e.key === "Escape") { x.innerText = M.lines[i].text; x.blur(); } };
     el.querySelector(".del").onclick = () => { M.lines.splice(i, 1); renderNotes(); saveNotes(); };
     const fl = el.querySelector(".fl");
-    if (fl) fl.onclick = async () => { const r = await api("/api/meeting/material", {id: M.id, name: M.lines[i].file}); if (!r.ok) toast(r.msg || "자료를 열지 못했어요"); };
+    if (fl) fl.onclick = async () => { const r = await api("/api/meeting/material", {id: M.id, name: M.lines[i].file}); if (!r.ok) toast(r.msg || "자료를 열지 못했어요"); else if (r.blocked) toast(r.msg); };
   });
 }
 function addLine(text, t, g) {
@@ -335,8 +335,14 @@ function renderMin() {
   $("#rg").onclick = () => regen($("#mnote").value);
 }
 async function regen(note) {
+  const id = M.id;
   $("#p-min").innerHTML = `<div class="busy"><div class="spin"></div>회의록 쓰는 중… (1~2분)</div>`;
-  const r = await api("/api/meeting/minutes", {id: M.id, note});
+  let r = {};
+  try { r = await api("/api/meeting/minutes", {id, note}); } catch (e) { r = {ok: false, msg: "모아와 연결이 끊겼어요"}; }
+  if (M.id !== id) {   // 쓰는 사이 다른 회의를 열었으면 그 회의 화면은 건드리지 않는다
+    toast(r.ok ? "앞서 보던 회의의 회의록을 새로 썼어요" : "앞서 보던 회의의 회의록을 못 썼어요");
+    return;
+  }
   if (r.ok) { M.minutes = r.text; toast("회의록 초안을 새로 썼어요"); laterExports(); } else toast("못 썼어요: " + (r.msg || ""));
   renderMin();
 }
@@ -485,6 +491,13 @@ async function start() {
   toast(s.meta.from_calendar ? "📅 일정에서 회의 이름을 가져왔어요. 녹음 시작!" : "🎙 녹음 시작!");
 }
 $("#startBtn").onclick = start;
+// 위젯·대화에서 '회의 시작'을 했는데 이 창이 이미 열려 있을 때 모아가 부른다
+window.moaStart = async () => {
+  const s = await api("/api/meeting/state").catch(() => ({}));
+  if (s.active || M.live || M.status === "finishing") return;
+  if (M.id) { M = {id: null, status: "", elapsed: 0, lines: [], caps: [], minutes: "", live: false, viewing: false}; $("#title").value = ""; $("#att").value = ""; }   // 지난 회의를 보고 있었으면 새 회의로
+  await start();
+};
 $("#pauseBtn").onclick = async () => { await api("/api/meeting/" + (M.status === "paused" ? "resume" : "pause"), {}); poll(); };
 $("#stopBtn").onclick = async () => {
   if (!confirm("회의를 끝내고 회의록 초안을 쓸까요?")) return;
@@ -509,7 +522,10 @@ async function loadPast() {
   await modelCheck();
   const s = await api("/api/meeting/state");
   if (s.active) await load(s.id);   // 회의 중에 창을 다시 연 경우
-  else if (new URLSearchParams(location.search).get("start") === "1") { history.replaceState(null, "", "/meeting"); await start(); }
+  else {   // 열자마자 녹음: 주소의 한 번짜리 표(k)를 모아가 맞다고 할 때만 (남이 만든 링크로는 녹음이 시작되지 않는다)
+    const k = new URLSearchParams(location.search).get("k");
+    if (k) { history.replaceState(null, "", "/meeting"); const a = await api("/api/launch", {k}).catch(() => ({})); if (a && a.start) await start(); }
+  }
   paint(); renderNotes();
   setInterval(poll, 1000);
   setInterval(() => { if (M.live) $("#clock").textContent = fmt(now()); }, 250);

@@ -183,6 +183,11 @@ def _scan(progress=None):
 
     known = {r["msgid"]: (r["id"], r["entry_id"], r["folder_path"]) for r in con.execute("SELECT id,msgid,entry_id,folder_path FROM mails")}
     unlinked = {r["id"] for r in con.execute("SELECT id FROM mails WHERE reply_to IS NULL")}
+    # 메일 번호는 다시 쓰지 않는다. (가장 새 메일이 지워진 뒤 온 메일이 같은 번호를 받으면, 그 번호에 달린 답장 초안·할 일이 엉뚱한 메일에 붙는다.)
+    top = con.execute("SELECT COALESCE(MAX(id), 0) FROM mails").fetchone()[0]
+    high = max(top, int(meta_get(con, "mail_id_max", 0) or 0))
+    meta_set(con, "mail_id_max", high)
+    force_id = high + 1 if top < high else None
     added = moved = 0
     seen = set()
     errors = []
@@ -226,13 +231,14 @@ def _scan(progress=None):
                 to_l = (d["to_text"] or "").lower()
                 to_me = 1 if any(a and (a in to_l if "@" in a else a in [x.strip() for x in to_l.split(";")]) for a in mine) else 0
                 cur = con.execute(
-                    """INSERT INTO mails(msgid, entry_id, store_id, folder_path, folder_kind, on_server, subject, sender_name,
+                    """INSERT INTO mails(id, msgid, entry_id, store_id, folder_path, folder_kind, on_server, subject, sender_name,
                        sender_email, recipients, to_me, received, size, has_attach, attach_names, body, msg_class, scan_id,
                        reply_to, refs)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (k, row["entry_id"], sid, fpath, kind, on_server, d["subject"], d["sender_name"], d["sender_email"],
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (force_id, k, row["entry_id"], sid, fpath, kind, on_server, d["subject"], d["sender_name"], d["sender_email"],
                      d["recipients"], to_me, d["received"] or row["received"], d["size"] or row["size"], d["has_attach"],
                      d["attach_names"], d["body"], d["msg_class"], scan_id, row.get("reply_to"), row.get("refs")))
+                force_id = None   # 한 번 건너뛰면 그 뒤로는 저절로 이어진다
                 known[k] = (cur.lastrowid, row["entry_id"], fpath)
                 added += 1
                 if added % 50 == 0:
@@ -253,6 +259,8 @@ def _scan(progress=None):
             config.log(f"색인: 메일 {gone}통이 안 보였지만 한꺼번에 너무 많아 지우지 않았어요 (아웃룩이 바쁜 중일 수 있음)")
         else:
             removed = con.execute(f"DELETE FROM mails WHERE {cond}", (*scanned_stores, scan_id)).rowcount
+            if removed:   # 없어진 메일에 써 둔 답장 초안도 치운다
+                con.execute("DELETE FROM drafts WHERE mail_id NOT IN (SELECT id FROM mails)")
     con.commit()
     total = con.execute("SELECT COUNT(*) FROM mails").fetchone()[0]
     meta_set(con, "last_scan", time.strftime("%Y-%m-%d %H:%M:%S"))

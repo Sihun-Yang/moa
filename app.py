@@ -25,6 +25,7 @@ from mailbot import ai, archive, assistant, chat, config, index, morning, outloo
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(APP_DIR, "web")
+MAX_BODY = 64 * 1024 * 1024   # 요청 한 번의 크기 한도 (올리는 파일은 30MB까지)
 SCRIPT = os.path.abspath(__file__)
 TASK_CHECK = r"Moa\Check"
 TASK_MORNING = r"Moa\Morning"
@@ -174,14 +175,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
+        if isinstance(body, bytes) and ctype.startswith("text/"):   # 화면 파일은 설정한 색(밝게·어둡게)으로
+            data = config.themed(data)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
 
+    def end_headers(self):
+        # 다른 사이트가 모아 화면을 자기 페이지 안에 숨겨 띄우지 못하게, 파일 종류를 멋대로 바꿔 읽지 못하게.
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= n <= MAX_BODY:
+            raise ValueError("요청이 너무 커요.")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
     def do_GET(self):
@@ -192,13 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path == "/trips":
                 with open(os.path.join(WEB_DIR, "trips.html"), "rb") as f:
-                    data = f.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("X-Frame-Options", "DENY")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                return self.wfile.write(data)
+                    return self._send(200, f.read(), "text/html; charset=utf-8")
             if u.path == "/setup":
                 with open(os.path.join(WEB_DIR, "setup.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -229,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/tasks.css","/arcade.css"):
                 with open(os.path.join(WEB_DIR, u.path[1:]), "rb") as f:
                     return self._send(200, f.read(), "text/css; charset=utf-8")
-            if u.path in ("/look.js", "/shop.json", "/translate.js", "/tasks.js"):
+            if u.path in ("/look.js", "/shop.json", "/translate.js", "/tasks.js", "/mailtext.js"):
                 with open(os.path.join(WEB_DIR, u.path[1:]), "rb") as f:
                     return self._send(200, f.read(), "text/javascript; charset=utf-8" if u.path.endswith(".js") else "application/json; charset=utf-8")
             if u.path == "/api/game":
@@ -330,13 +337,20 @@ class Handler(BaseHTTPRequestHandler):
             return True
         ok = {f"127.0.0.1:{port}", f"localhost:{port}"}
         host, origin = h.get("Host"), h.get("Origin")
-        return (not isinstance(host, str) or host in ok) and (not isinstance(origin, str) or origin in {"http://" + x for x in ok})
+        # 브라우저는 요청이 어디서 시작됐는지(Sec-Fetch-Site)를 알려 준다. 다른 사이트의 그림 태그·링크·숨은 창에서 온 것은
+        # 읽기 요청이라도 받지 않는다 (same-origin: 모아 화면 / none: 사용자가 직접 연 것).
+        site = h.get("Sec-Fetch-Site")
+        return ((not isinstance(host, str) or host in ok) and (not isinstance(origin, str) or origin in {"http://" + x for x in ok})
+                and (not isinstance(site, str) or site.lower() in ("same-origin", "none")))
 
     def do_POST(self):
         u = urlparse(self.path)
         if not Handler._local_only(self):   # (시험에서는 self 가 가짜 객체일 수 있다)
             return self._send(403, {"error": "모아에서 다시 열어 주세요."})
         try:
+            if u.path == "/api/launch":   # 창을 열 때 받은 한 번짜리 표 {k} → 그 창이 할 일 {ask} / {start}
+                from mailbot import safe_open
+                return self._send(200, safe_open.launch_take(self._body().get("k")))
             if u.path == "/api/library-search":
                 host = "127.0.0.1:" + str(self.server.server_port)
                 if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host
@@ -399,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
                 if meeting.state().get("active"):
                     return self._send(200, {**update.status(), "error": "회의 녹음 중에는 업데이트하지 않아요. 녹음을 끝낸 뒤 눌러 주세요."})
                 return self._send(200, update.start(after=restart))
-            if u.path in ("/api/setup", "/api/setup/outlook", "/api/setup/claude"):
+            if u.path in ("/api/setup", "/api/setup/outlook", "/api/setup/claude", "/api/setup/claude-status", "/api/setup/claude-login"):
                 host = "127.0.0.1:" + str(self.server.server_port)
                 if self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host:
                     return self._send(403, {"error": "모아에서 다시 열어 주세요."})
@@ -407,6 +421,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, setup_outlook())
                 if u.path == "/api/setup/claude":
                     return self._send(200, setup_claude(str(self._body().get("tier") or "")))
+                if u.path == "/api/setup/claude-status":
+                    return self._send(200, claude_status())
+                if u.path == "/api/setup/claude-login":
+                    return self._send(200, claude_login())
                 return self._send(200, setup_save(self._body()))
             b = self._body()
             if u.path == "/api/tasks":
@@ -539,9 +557,10 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/morning/generate":
                 return self._send(200, {"started": start_job("아침 브리핑", lambda p: morning.generate(wait=False, progress=p, force=True))})
             if u.path == "/api/news/open":
-                path = os.path.abspath(b.get("path", ""))
-                if path.startswith(os.path.abspath(morning.NEWS_DIR)) and os.path.exists(path):
-                    os.startfile(path)
+                from mailbot import safe_open
+                path = os.path.abspath(str(b.get("path") or ""))
+                if safe_open.inside(path, morning.NEWS_DIR) and os.path.isfile(path):
+                    safe_open.open_file(path)
                     return self._send(200, {"ok": True})
                 return self._send(400, {"error": "열 수 없는 파일"})
             if u.path in ("/api/work/send", "/api/work/open"):   # {session, text}
@@ -577,8 +596,9 @@ class Handler(BaseHTTPRequestHandler):
                         p = meeting.material_path(mid, b.get("name"))
                     except ValueError as e:
                         return self._send(200, {"ok": False, "msg": str(e)})
-                    # 실행 파일은 열지 않고 폴더만 보여 준다.
-                    os.startfile(os.path.dirname(p) if os.path.splitext(p)[1].lower() in meeting.NO_OPEN else p)
+                    from mailbot import safe_open
+                    if not safe_open.open_file(p):      # 실행되는 종류는 열지 않고 폴더만 보여 준다.
+                        return self._send(200, {"ok": True, "blocked": True, "msg": safe_open.BLOCKED_MSG})
                     return self._send(200, {"ok": True})
                 if act == "meta":
                     return self._send(200, meeting.save_meta(mid, b.get("title"), b.get("attendees")))
@@ -592,8 +612,7 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception as e:
                         return self._send(200, {"ok": False, "msg": str(e)})
                 if act == "docx":
-                    p = meeting.to_docx(mid)
-                    meeting.track(mid, "docx", p)
+                    p = meeting.docx_path(mid)   # 손으로 고친 Word 는 덮어쓰지 않고 그 파일을 연다
                     try:
                         os.startfile(p)
                     except OSError:   # .docx 를 열 프로그램이 없는 PC
@@ -636,19 +655,22 @@ class Handler(BaseHTTPRequestHandler):
                 from mailbot import work
                 return self._send(200, {"started": start_job("작업 노트", lambda p: work.refresh(p) and "작업 노트 새로 읽음")})
             if u.path == "/api/upload/open":   # 모아가 만든(채운) 파일 열기 {path, folder}
-                from mailbot import files
-                path = os.path.abspath(b.get("path", ""))
-                if (path.startswith(os.path.abspath(files.ROOT)) or path.startswith(os.path.abspath(files.OUT_ROOT))) and os.path.exists(path):
+                from mailbot import files, safe_open
+                path = os.path.abspath(str(b.get("path") or ""))
+                if (safe_open.inside(path, files.ROOT) or safe_open.inside(path, files.OUT_ROOT)) and os.path.exists(path):
                     if b.get("folder"):
                         import subprocess
                         subprocess.Popen(["explorer", "/select,", path])
-                    else:
+                    elif os.path.isdir(path):
                         os.startfile(path)
+                    elif not safe_open.open_file(path):
+                        return self._send(200, {"ok": True, "blocked": True, "msg": safe_open.BLOCKED_MSG})
                     return self._send(200, {"ok": True})
                 return self._send(400, {"error": "열 수 없는 파일"})
             if u.path == "/api/folder/open":
-                path = os.path.abspath(b.get("path", ""))
-                if path.startswith(os.path.abspath(chat.COLLECT_ROOT)) and os.path.isdir(path):
+                from mailbot import safe_open
+                path = os.path.abspath(str(b.get("path") or ""))
+                if safe_open.inside(path, chat.COLLECT_ROOT) and os.path.isdir(path):
                     os.startfile(path)
                     return self._send(200, {"ok": True})
                 return self._send(400, {"error": "열 수 없는 폴더"})
@@ -683,8 +705,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if u.path == "/api/ai/lower":   # 한도에 걸렸을 때 "가볍게(Sonnet)로 바꾸기" 버튼
                 return self._send(200, ai.lower_models())
-            if u.path == "/api/settings":
-                return self._send(200, config.save(b))
+            if u.path == "/api/settings":   # 설정 화면에 있는 것만, 값이 말이 될 때만 저장한다
+                try:
+                    before = config.theme()
+                    saved = config.save(config.page_settings(b))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                if config.theme(saved) != before:      # 화면 색을 바꿨으면 위젯도 새 색으로 다시 그린다
+                    try:
+                        from mailbot import desktop
+                        desktop.retheme()
+                    except Exception as e:
+                        config.log(f"화면 색 바꾸기: 위젯 새로 그리기 실패 ({e})")
+                return self._send(200, saved)
             if u.path == "/api/schedule":
                 return self._send(200, schedule(b.get("action", "status")))
             return self._send(404, {"error": "없음"})
@@ -744,7 +777,7 @@ def setup_claude(tier=""):
     """Claude 구독으로 실제로 한 번 불러 본다. 고른 묶음의 모델이 안 되면 Sonnet 으로 다시 해 본다. 설정은 바꾸지 않는다."""
     cfg = config.load()
     if not os.path.isfile(config.claude_exe(cfg)):
-        return {"ok": False, "msg": "Claude Code를 찾지 못했어요. 설치한 뒤 터미널에서 claude 를 한 번 실행해 로그인해 주세요."}
+        return {"ok": False, "need": "install", "msg": "Claude Code가 이 PC에 없어요. 먼저 설치해 주세요."}
     if not cfg.get("ai_enabled"):
         config.save({"ai_enabled": True})
     err = ""
@@ -762,9 +795,47 @@ def setup_claude(tier=""):
         return {"ok": True, "model": model, "msg": f"연결됐어요. ({model.capitalize()} 모델 확인)"}
     login = any(k in err.lower() for k in ("login", "api key", "authentic", "credential", "not logged"))
     config.log("처음 설정: Claude 연결 실패")
-    return {"ok": False, "msg": ("Claude에 로그인이 안 돼 있어요. 터미널에서 claude 를 실행해 로그인한 뒤 다시 눌러 주세요."
-                                 if login else "Claude를 부르지 못했어요. 유료 구독으로 로그인돼 있는지 확인해 주세요.") ,
+    return {"ok": False, "need": "login",
+            "msg": ("Claude에 로그인이 안 돼 있어요. 'Claude 로그인하기'를 눌러 로그인해 주세요."
+                    if login else "Claude를 부르지 못했어요. 유료 구독(Pro 이상) 계정으로 로그인돼 있는지 확인해 주세요. 무료 계정으로는 안 돼요."),
             "detail": err[:200]}
+
+
+CLAUDE_INSTALL_URL = "https://claude.com/claude-code"
+
+
+def claude_status():
+    """Claude Code 가 깔려 있는지, 로그인돼 있는지 빨리 본다 (AI 를 부르지 않는다).
+    logged 가 None 이면 알 수 없음(예전 Claude Code) → 실제로 불러 보는 확인으로 넘어간다."""
+    exe = config.claude_exe()
+    if not os.path.isfile(exe):
+        return {"installed": False, "logged": False, "plan": ""}
+    try:
+        p = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=25, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        d = json.loads(p.stdout[p.stdout.index("{"):])
+        return {"installed": True, "logged": bool(d.get("loggedIn")), "plan": str(d.get("subscriptionType") or "")[:20]}
+    except Exception:
+        return {"installed": True, "logged": None, "plan": ""}
+
+
+def claude_login():
+    """Claude 로그인 창을 대신 열어 준다. Claude Code 가 없으면 설치 안내 페이지를 연다."""
+    exe = config.claude_exe()
+    if not os.path.isfile(exe):
+        webbrowser.open(CLAUDE_INSTALL_URL)
+        return {"ok": True, "need": "install",
+                "msg": "설치 안내 페이지를 열었어요. 안내대로 Claude Code를 설치한 뒤 이 화면에서 '연결 확인'을 눌러 주세요."}
+    # 새 창에서 로그인(브라우저가 열림). 예전 Claude Code 라 auth 명령이 없으면 claude 를 그냥 띄운다.
+    cmd = (f'cmd /c "title Claude 로그인 & "{exe}" auth login || "{exe}" & echo. & '
+           f'echo 로그인이 끝났으면 이 창을 닫고 모아로 돌아가세요. & pause"')
+    try:
+        subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    except OSError as e:
+        config.log(f"Claude 로그인 창 열기 실패 ({type(e).__name__})")
+        return {"ok": False, "need": "login", "msg": "로그인 창을 열지 못했어요. 터미널에서 claude 를 실행해 로그인해 주세요."}
+    return {"ok": True, "need": "login",
+            "msg": "로그인 창을 열었어요. 브라우저에서 유료 구독 계정으로 로그인하면 여기서 자동으로 다시 확인해요."}
 
 
 def setup_save(b):
@@ -890,18 +961,48 @@ def restart():
 # ───────────────────────── 바로가기 ─────────────────────────
 
 def _shortcut(lnk_path):
+    # 경로·이름은 명령문에 끼워 넣지 않고 환경 변수로만 넘긴다 (경로나 비서 이름에 따옴표가 있어도 명령이 깨지거나 끼어들지 않게).
     ico = os.path.join(APP_DIR, "assets", "moa.ico")
-    ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk_path}');"
-          f"$s.TargetPath='{pythonw()}';$s.Arguments='\"{SCRIPT}\"';$s.WorkingDirectory='{APP_DIR}';"
-          f"$s.IconLocation='{ico},0';$s.Description='AI 비서 모아';$s.Save()")
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:MOA_LNK);"
+          "$s.TargetPath=$env:MOA_TARGET;$s.Arguments=('\"' + $env:MOA_SCRIPT + '\"');$s.WorkingDirectory=$env:MOA_DIR;"
+          "$s.IconLocation=($env:MOA_ICO + ',0');$s.Description='AI 비서 모아';$s.Save()")
+    env = {**os.environ, "MOA_LNK": lnk_path, "MOA_TARGET": pythonw(), "MOA_SCRIPT": SCRIPT, "MOA_DIR": APP_DIR, "MOA_ICO": ico}
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, env=env,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return r.returncode == 0
+    return r.returncode == 0 and os.path.isfile(lnk_path)   # 정말 생겼는지까지 본다
+
+
+def _startup_dir():
+    return os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs\Startup")
 
 
 def _startup_lnk():
     name = config.load().get("assistant_name", "모아")
-    return os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs\Startup", f"{name}.lnk")
+    return os.path.join(_startup_dir(), f"{name}.lnk")
+
+
+def _startup_mine():
+    """시작프로그램 폴더에서 이 폴더의 모아를 가리키는 바로가기 전부 (비서 이름을 바꾸기 전 이름으로 남은 것도 찾는다)."""
+    folder = os.path.dirname(_startup_lnk())
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return [p for p in (os.path.join(folder, n) for n in sorted(names) if n.lower().endswith(".lnk")) if _lnk_is_mine(p)]
+
+
+def desktop_dir():
+    """진짜 바탕화면 폴더. OneDrive 백업을 켠 PC 는 %USERPROFILE%\\Desktop 이 아니라서 윈도우에 물어본다."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            p = os.path.expandvars(str(winreg.QueryValueEx(k, "Desktop")[0]))
+        if os.path.isdir(p):
+            return p
+    except OSError:
+        pass
+    return os.path.join(os.environ["USERPROFILE"], "Desktop")
 
 
 def _lnk_is_mine(lnk):
@@ -918,18 +1019,26 @@ def _lnk_is_mine(lnk):
 def startup(on=None):
     """윈도우 켤 때 모아 같이 켜기. 다른 폴더의 모아가 등록돼 있으면 '꺼짐'으로 보고, 끌 때도 지우지 않는다."""
     lnk = _startup_lnk()
-    mine = _lnk_is_mine(lnk)
+    mine = _startup_mine()
     if on is True and not mine:
         _shortcut(lnk)
-    elif on is False and mine:
-        os.remove(lnk)
-    return {"on": _lnk_is_mine(lnk)}
+    elif on is False:
+        for p in mine:      # 옛 이름으로 남은 것까지 지운다 (안 그러면 꺼도 계속 켜진다)
+            try:
+                os.remove(p)
+            except OSError as e:
+                config.log(f"시작프로그램 바로가기 지우기 실패 ({type(e).__name__})")
+    elif len(mine) == 1 and os.path.normcase(mine[0]) != os.path.normcase(lnk) and not os.path.exists(lnk):
+        try:                # 비서 이름을 바꿨으면 바로가기 이름도 맞춘다
+            os.rename(mine[0], lnk)
+        except OSError:
+            pass
+    return {"on": bool(_startup_mine())}
 
 
 def install(with_startup=False):
     name = config.load().get("assistant_name", "모아")
-    desktop_dir = os.path.join(os.environ["USERPROFILE"], "Desktop")
-    lnk = os.path.join(desktop_dir, f"{name}.lnk")
+    lnk = os.path.join(desktop_dir(), f"{name}.lnk")
     ok = _shortcut(lnk)
     if with_startup:
         startup(True)
@@ -950,6 +1059,8 @@ def main():
     elif cmd == "install":
         ok, lnk = install("--startup" in args)
         print(("바탕화면 아이콘을 만들었습니다: " if ok else "아이콘 만들기 실패: ") + lnk)
+        if not ok:
+            sys.exit(1)      # 설치 스크립트가 알 수 있게
     elif cmd == "serve":
         serve("--no-browser" not in args)
     elif cmd == "index":

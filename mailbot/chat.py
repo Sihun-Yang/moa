@@ -332,10 +332,13 @@ def work_reply(message, history):
     full = work.compose(msg, ref)
     preview = "💬 보낼 글\n" + "\n".join(ln for ln in full.splitlines() if ln.strip())
     if r.get("sure"):
+        # AI 가 "이 대화가 확실하다"고 해도 바로 보내지 않는다: 다른 앱에 글을 넣고 Enter 까지 누르는 일이라
+        # 보낼 글과 대화를 보여 주고, 사용자가 버튼을 눌렀을 때만 보낸다.
         c = cands[0]
-        work.deliver_later(c["id"], full)
-        return {"reply": f"「**{c['title']}**」 대화에 이렇게 보낼게요. 앱이 열리면 잠깐만 마우스·키보드를 멈춰 주세요.\n\n{preview}",
-                "actions": [{"label": "📂 그 대화 열기", "do": "work_open", "params": {"session": c["id"]}}]}
+        return {"reply": f"「**{c['title']}**」 대화에 이렇게 보낼까요? 버튼을 누르면 앱이 열리니 잠깐만 마우스·키보드를 멈춰 주세요.\n\n{preview}",
+                "actions": [{"label": f"📌 {c['title']}에 보내기", "do": "work_send", "primary": True,
+                             "params": {"session": c["id"], "title": c["title"], "text": full}},
+                            {"label": "📂 그 대화 열기", "do": "work_open", "params": {"session": c["id"]}}]}
     acts = []
     for n, c in enumerate(cands[:4]):
         acts.append({"label": f"{'📌' if n == 0 else '📂'} {c['title']}" + (f" · {c['group']}" if c.get("group") else ""),
@@ -345,7 +348,8 @@ def work_reply(message, history):
     return {"reply": f"{r.get('reply') or '어느 대화에 시킬까요?'}\n\n{why}\n\n{preview}", "actions": acts}
 
 
-SLOT_ASK = re.compile(r"(빈|비는|비어\s*있는|가능한|되는|괜찮은)\s*시간|미팅\s*(가능|잡|언제)|회의\s*(가능|잡을|언제)|언제\s*(시간|비|가능)")
+# '회의 언제야?'(잡힌 회의를 묻는 말)·'언제 비행기'는 빈 시간 질문이 아니다
+SLOT_ASK = re.compile(r"(빈|비는|비어\s*있는|가능한|되는|괜찮은)\s*시간|미팅\s*(가능|잡)|회의\s*(가능|잡을)|언제\s*(시간|비어|비는|비나|가능)")
 
 
 def slots_reply(message):
@@ -374,17 +378,20 @@ def slots_reply(message):
                      "\n".join(f"- {x['label']}" for x in sl[:3]) + "\n```"}
 
 
-MEET_CMD = re.compile(r"^(회의|미팅|녹음)\s*(시작|녹음|켜|해줘|할게|하자|들어가)|^회의\s*(모드|녹음)|회의록\s*(써|만들|작성)")
+# 말 전체가 명령일 때만 (예: '회의 시작 전에 챙길 자료 알려줘'는 녹음을 시작하지 않는다)
+MEET_START = re.compile(r"^(지금\s*)?(회의|미팅|녹음)(\s*(모드|녹음))?\s*((시작|켜|해줘|할게|하자|들어가)[가-힣]{0,5}(\s*(줘|주세요|줄래|봐))?)?[\s.!~]*$")
+MEET_NOTES = re.compile(r"회의록\s*(써|만들|작성)")
 
 
 def meeting_reply(message):
     """'회의 시작' → 회의 창 열고 바로 녹음. '회의록 써줘' → 회의 창(지난 회의)."""
     m = (message or "").strip()
-    if not MEET_CMD.search(m):
+    start = bool(MEET_START.search(m)) and not re.fullmatch(r"(회의|미팅|녹음)[\s.!~]*", m)
+    notes = bool(MEET_NOTES.search(m)) and len(m) <= 30 and not re.search(r"메일|찾아|검색|보내|보낸|받은", m)
+    if not start and not notes:
         return None
     try:
         from . import desktop
-        start = not re.search(r"회의록", m)
         desktop.Api().open_meeting(start)
         return {"reply": "🎙 회의 창을 열고 녹음을 시작했어요. 메모는 거기 적어 주세요!" if start else "회의 창을 열었어요. 위쪽 '지난 회의'에서 회의를 고르면 회의록을 볼 수 있어요."}
     except Exception as e:
@@ -696,6 +703,7 @@ def collect(p, message=""):
             if key in seen:
                 continue
             seen.add(key)
+            name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .") or "첨부파일"   # 이름에 든 경로 기호로 폴더 밖에 저장되지 않게
             base, dot, e = name.rpartition(".")
             target = os.path.join(folder, f"{m['received'][:10]}_{name}")
             n = 2

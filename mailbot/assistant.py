@@ -4,11 +4,11 @@
 """
 import base64
 import datetime
+import os
 import re
 from contextlib import closing
 import subprocess
 import time
-from xml.sax.saxutils import escape
 
 from . import ai, archive, config, index, outlook
 
@@ -21,22 +21,30 @@ MEETING_CHECK_REASON = "회의 안내 — 날짜·시각 직접 확인"
 CHECK_REASONS = (GAVE_UP_REASON, CHANGE_REASON, MEETING_CHECK_REASON)   # 위젯 '직접 확인' 목록에 보이는 이유
 
 
+TOAST_PS = (
+    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
+    "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
+    "$a = [System.Security.SecurityElement]::Escape([string]$env:MOA_TOAST_TITLE);"
+    "$b = [System.Security.SecurityElement]::Escape([string]$env:MOA_TOAST_TEXT);"
+    "$d = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+    "$d.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>' + $a + '</text><text>' + $b + '</text></binding></visual></toast>');"
+    "$t = New-Object Windows.UI.Notifications.ToastNotification $d;"
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+    "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)"
+)
+
+
 def toast(title, message):
-    """윈도우 알림 (오른쪽 아래)."""
-    def x(s):
-        return escape(s).replace("'", "''")
-    ps = (
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
-        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null;"
-        "$d = New-Object Windows.Data.Xml.Dom.XmlDocument;"
-        f"$d.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>{x(title)}</text><text>{x(message)}</text></binding></visual></toast>');"
-        "$t = New-Object Windows.UI.Notifications.ToastNotification $d;"
-        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-        "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)"
-    )
-    enc = base64.b64encode(ps.encode("utf-16-le")).decode()
+    """윈도우 알림 (오른쪽 아래).
+
+    알림 글(메일 제목·보낸 사람 이름 등)은 남이 정하는 글이다. 명령문 안에 끼워 넣으면 따옴표(’ 같은 것도 포함)로
+    빠져나와 명령으로 실행될 수 있으므로, 명령문은 늘 같은 글로 두고 알림 글은 환경 변수로만 넘긴다."""
+    def clean(s):      # 환경 변수·XML 에 못 넣는 제어 문자는 빼고 길이를 줄인다
+        return re.sub(r"[\x00-\x1f\x7f\ufffe\uffff]", " ", str(s or ""))[:300]
+    enc = base64.b64encode(TOAST_PS.encode("utf-16-le")).decode()
     try:
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc],
+                       env={**os.environ, "MOA_TOAST_TITLE": clean(title), "MOA_TOAST_TEXT": clean(message)},
                        capture_output=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:
         pass
@@ -152,6 +160,12 @@ def _triage(con, progress, days):
         asked += len(batch)
         try:
             result = ai.triage(batch)
+        except ai.AIError as e:   # AI 자체가 안 됨 (연결·한도·시간 초과): 횟수를 세지 않고 다음 점검 때 다시
+            config.log(f"우선순위 판단 실패: {e}")
+            break
+        except ValueError:   # AI 는 답했는데 읽을 수 없는 답: 빈 답으로 보고 횟수를 센다 (같은 묶음을 끝없이 다시 묻지 않게)
+            config.log(f"우선순위 판단: AI 답을 읽지 못함 ({len(batch)}통)")
+            result = []
         except Exception as e:
             config.log(f"우선순위 판단 실패: {e}")
             break

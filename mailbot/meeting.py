@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from . import ai, config
+from . import ai, config, safe_open
 
 ROOT = os.path.join(config.DATA_DIR, "meetings")
 MODEL_DIR = os.path.join(config.DATA_DIR, "models")
@@ -39,7 +39,7 @@ _sync_timers = {}          # 회의 번호 → 잠시 뒤 파일을 다시 맞�
 SYNC_DELAY = 8             # 제목·회의록을 고치고 이만큼(초) 조용하면 파일을 다시 만든다
 MAT_DIR = "자료"
 MAT_MAX = 30 * 1024 * 1024
-NO_OPEN = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".lnk", ".js", ".jse", ".vbs", ".vbe", ".wsf", ".ps1", ".hta", ".reg", ".jar", ".pif", ".cpl"}
+NO_OPEN = safe_open.RISKY   # 눌러서 실행되는 종류: 열지 않고 폴더만 보여 준다
 WORD_NOTICE = ("이 PC에 Word가 없어서 회의록 Word·PDF 파일은 만들지 않았어요. Word를 설치하면 다음부터 자동으로 저장돼요. "
                "회의록 내용과 받아쓰기 글 파일은 그대로 있어요.")
 
@@ -265,6 +265,7 @@ class Recorder:
         self.segments = []               # 받아 쓴 조각 [{s, e, text}]
         self.pending = 0
         self.stop_ev = threading.Event()
+        self.end_lock = threading.Lock()
         self.wav = wave.open(os.path.join(self.dir, "audio.wav"), "wb")
         self.wav.setnchannels(1)
         self.wav.setsampwidth(2)
@@ -276,11 +277,11 @@ class Recorder:
         return self.frames / SR
 
     def _record(self):
-        import warnings
-        import soundcard as sc
-        warnings.simplefilter("ignore")
         buf, buf_start = [], 0
         try:
+            import warnings
+            import soundcard as sc
+            warnings.simplefilter("ignore")
             mic = sc.default_microphone()
             lb = None
             if self.system_audio:
@@ -325,6 +326,8 @@ class Recorder:
                 if len(allx) > SR:
                     self.q.put((buf_start, allx))
                     self.pending += 1
+            # 녹음이 스스로 끊긴 경우(마이크가 빠짐 등): 받아 쓴 데까지로 회의를 마무리한다. (안 그러면 회의가 끝나지 않는다.)
+            self._mark_end("녹음이 끊겨서 여기까지로 회의록을 쓰는 중…")
             self.q.put(None)
             try:
                 self.wav.close()
@@ -363,12 +366,20 @@ class Recorder:
             self.status = "recording"
 
     def stop(self):
-        if self.status in ("recording", "paused"):
+        self._mark_end("남은 녹음을 받아 쓰는 중…")
+
+    def _mark_end(self, progress):
+        with self.end_lock:
+            if self.status not in ("recording", "paused"):
+                return
             self.status = "finishing"
-            self.progress = "남은 녹음을 받아 쓰는 중…"
+            self.progress = progress
             self.meta["end"] = datetime.now().strftime("%Y-%m-%d %H:%M")
             self.meta["duration"] = round(self.elapsed())
-            _write(self.id, "meta.json", self.meta)
+            try:
+                _write(self.id, "meta.json", self.meta)
+            except OSError as e:
+                config.log(f"회의 정보 저장 실패 ({type(e).__name__})")
             self.stop_ev.set()
 
     def _finish(self):
@@ -497,7 +508,7 @@ def state(mid=None, since=0):
                 **({"notes": _read(r.id, "notes.json", {}).get("lines", [])} if since == 0 else {})}
     if mid:
         return {"active": False, "id": mid, "status": "done", **get(mid), "exports": exports(mid),
-                "materials": materials(mid), "notice": _notices.pop(mid, "")}
+                "materials": materials(mid), "notice": _notices.get(mid, "")}
     return {"active": False}
 
 
@@ -646,11 +657,19 @@ TITLE_SYS = """너는 회의록 제목을 짓는다. 회의 내용을 읽고, �
 - 설명이나 다른 말 없이 제목 한 줄만."""
 
 
+EMPTY_MINUTES = "(메모도 받아쓴 내용도 없어요.)"
+
+
+def _blank(d):
+    """메모도 받아쓴 말도 없이 끝난 회의 (회의록에는 '없어요' 한 줄뿐)."""
+    return not d["notes"] and not d["segments"] and (not d["minutes"].strip() or EMPTY_MINUTES in d["minutes"])
+
+
 def suggest_title(mid):
     """회의록(없으면 받아쓰기 앞부분)을 읽고 추천 제목을 짓는다. 내용이 거의 없거나 AI 가 안 되면 빈 글."""
     d = get(mid)
     body = (d["minutes"] or "").strip() or " ".join(str(s.get("text") or "") for s in d["segments"])
-    if len(body) < 40 or not ai.available():
+    if _blank(d) or len(body) < 40 or not ai.available():
         return ""
     try:
         out = ai.call(TITLE_SYS, body[:8000], timeout=120, effort="low", with_memory=False)
@@ -704,11 +723,17 @@ def auto_title(mid):
                 try:
                     if not os.path.exists(dst):
                         os.rename(os.path.join(folder, name), dst)
+                        for m in (meta.get("made") or {}).values():   # 적어 둔 이름도 같이 (안 고치면 '손으로 고친 파일'로 잘못 본다)
+                            if isinstance(m, dict) and m.get("name") == name:
+                                m["name"] = os.path.basename(dst)
                 except OSError:
                     pass          # 파일이 열려 있으면 그대로 둔다
     try:
-        if any(n.startswith("받아쓰기_") for n in os.listdir(folder)):
-            to_txt(mid)           # 받아쓰기 글 첫머리의 제목도 새로
+        txt = (meta.get("made") or {}).get("txt")
+        if any(n.startswith("받아쓰기_") for n in os.listdir(folder)) and not (isinstance(txt, dict) and _touched(folder, txt)):
+            p = to_txt(mid)       # 받아쓰기 글 첫머리의 제목도 새로 (손으로 고친 글은 그대로 둔다)
+            meta.setdefault("made", {})["txt"] = {"name": os.path.basename(p), "mtime": os.path.getmtime(p)}
+        _write(mid, "meta.json", meta)
         rename_folder(mid)
     except OSError as e:
         config.log(f"회의 폴더 이름 바꾸기 실패 ({type(e).__name__})")
@@ -783,7 +808,7 @@ def write_minutes(mid, note=""):
     d = get(mid)
     meta, notes, segs = d["meta"], d["notes"], d["segments"]
     if not notes and not segs:
-        text = f"# 회의록: {meta.get('title', '')}\n\n(메모도 받아쓴 내용도 없어요.)"
+        text = f"# 회의록: {meta.get('title', '')}\n\n{EMPTY_MINUTES}"
         _write(mid, "minutes.json", {"text": text, "made": datetime.now().strftime("%Y-%m-%d %H:%M")})
         return text
     nl = "\n".join(f"[{fmt(n['t'])}]" + (f" ({TAGS[n['tag']]})" if n.get("tag") in TAGS else "")
@@ -885,6 +910,21 @@ def to_docx(mid):
     return path
 
 
+def docx_path(mid):
+    """회의록 Word 파일 ('Word로 열기'·메일 초안에 씀). 모아가 만든 그대로면 지금 회의록으로 새로 쓰고,
+    사용자가 손으로 고친 파일이면 덮어쓰지 않고 그 파일을 준다."""
+    meta = _read(mid, "meta.json", {})
+    folder = _dir(mid)
+    path = os.path.join(folder, f"회의록_{_file_title(meta.get('title'))}.docx")
+    m = (meta.get("made") or {}).get("docx")
+    mine = isinstance(m, dict) and m.get("name") == os.path.basename(path) and not _touched(folder, m)
+    if os.path.isfile(path) and not mine:
+        return path
+    path = to_docx(mid)
+    track(mid, "docx", path)
+    return path
+
+
 def word_installed():
     """이 PC 에 Word 가 깔려 있는지 (PDF 는 Word 로 만든다)."""
     try:
@@ -962,7 +1002,7 @@ def export_files(mid):
         want = {}
         if d["segments"]:
             want["txt"] = f"받아쓰기_{ft}.txt"
-        if d["minutes"].strip() and word:
+        if d["minutes"].strip() and word and not _blank(d):
             want["docx"] = f"회의록_{ft}.docx"
             want["pdf"] = f"회의록_{ft}.pdf"
         for kind, name in want.items():      # 제목이 바뀌었으면 전에 만든 파일의 이름부터 바꾼다
@@ -1005,7 +1045,7 @@ def export_files(mid):
         if fresh and fresh.get("made") != made:
             fresh["made"] = made
             _write(mid, "meta.json", fresh)
-        if d["minutes"].strip() and not word and not config.load().get("meeting_word_warned"):
+        if d["minutes"].strip() and not _blank(d) and not word and not config.load().get("meeting_word_warned"):
             config.save({"meeting_word_warned": True})      # 경고는 한 번만
             _notices[mid] = WORD_NOTICE
         return {"files": [m["name"] for m in made.values() if os.path.isfile(os.path.join(folder, m["name"]))],
@@ -1079,10 +1119,8 @@ def to_mail(mid):
         signature.embed(m)
     except Exception:
         m.Body = plain
-    path = None
     try:
-        path = to_docx(mid)
-        m.Attachments.Add(path)
+        m.Attachments.Add(docx_path(mid))
     except Exception as e:
         config.log(f"회의록 첨부 실패: {e}")
     m.Display()

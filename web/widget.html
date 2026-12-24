@@ -137,6 +137,8 @@ body.sleepy .zzz{display:block}
 .wb{display:flex;gap:2px;align-self:flex-start}
 .wb button{width:26px;height:26px;border-radius:8px;color:var(--sub);font-size:12px}
 .wb button:hover{background:var(--accent-soft);color:var(--accent)}
+.wb{align-items:center}
+.wb button.set{width:36px;height:36px;border-radius:11px;font-size:21px;line-height:1;margin-right:4px}   /* 설정은 자주 찾는 것이라 크게 */
 .wb button.on{color:var(--accent)}
 .say{margin:0 14px 8px;padding:10px 13px;background:var(--card2);border-radius:4px 16px 16px 16px;font-size:13px;position:relative;min-height:40px}
 .say .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
@@ -306,6 +308,7 @@ body.mini .rz{display:none}
     <div class="moa pywebview-drag-region" id="moa"></div><div class="zzz"><i>z</i><i>z</i><i>Z</i></div>
     <div class="hi pywebview-drag-region"><b id="name">모아</b><span id="hello">반가워요!</span></div>
     <div class="wb">
+      <button id="setBtn" class="set" title="설정">⚙️</button>
       <button id="pin" title="항상 위에 두기">📌</button>
       <button id="minBtn" title="작게 접기">—</button>
       <button id="closeBtn" title="모아 끄기">✕</button>
@@ -536,7 +539,11 @@ function renderReview(data) {
   }
 }
 async function refresh(first) {
-  try { info = await api("/api/widget"); } catch (e) { return; }
+  try {   // 서버가 오류로 답하면(이름·통수가 없는 답) 화면에 "undefined"가 찍히지 않게, 앞서 받은 것을 그대로 둔다
+    const got = await api("/api/widget");
+    if (!got || got.error || (!got.setup && typeof got.today_new !== "number")) return;
+    info = got;
+  } catch (e) { return; }
   if (info.setup) {   // 처음 설정 전: 설정 화면을 열고, 끝날 때까지 메일은 보지 않는다
     $("#name").textContent = info.name;
     const open = () => py() ? py().open_setup() : window.open("/setup");
@@ -618,8 +625,8 @@ async function refresh(first) {
   }
 
   // 바로가기
-  $("#short").innerHTML = [...(info.shortcuts || []).map((s, i) => `<button class="pill" data-p="${i}">${s.icon} ${esc(s.name)}</button>`),
-    `<button class="pill" id="chBtn" title="지난 대화 다시 보기">🕘 대화 기록</button>`, `<button class="pill" id="ctBtn">👥 주소록</button>`, `<button class="pill" id="playBtn" title="모아랑 놀기 · 상점 · 꾸미기">💜 키우기</button>`, `<button class="pill" id="olBtn" title="아웃룩 열기">✉</button>`, `<button class="pill" id="setBtn" title="설정">⚙</button>`].join("");
+  $("#short").innerHTML = [...(info.shortcuts || []).map((s, i) => `<button class="pill" data-p="${i}">${esc(s.icon)} ${esc(s.name)}</button>`),
+    `<button class="pill" id="chBtn" title="지난 대화 다시 보기">🕘 대화 기록</button>`, `<button class="pill" id="ctBtn">👥 주소록</button>`, `<button class="pill" id="playBtn" title="모아랑 놀기 · 상점 · 꾸미기">💜 키우기</button>`, `<button class="pill" id="olBtn" title="아웃룩 열기">✉</button>`].join("");
   $("#ctBtn").onclick = contactsOn; $("#chBtn").onclick = () => showChats(); $("#playBtn").onclick = () => window.Play && Play.open();
   $("#ctBtn").insertAdjacentHTML("beforebegin", '<button class="pill" id="tripBtn" title="출장 보관함과 정산서">🧳 출장</button>');
   $("#tripBtn").onclick = async () => {
@@ -752,7 +759,7 @@ async function openBrief() {
 }
 $("#brief").onclick = openBrief;
 function openMeeting() {
-  if (py()) py().open_meeting(true); else window.open("/meeting?start=1");
+  if (py()) py().open_meeting(true); else window.open("/meeting");
 }
 $("#meetBtn").onclick = openMeeting;
 setInterval(async () => {   // 회의 중이면 위젯에도 표시
@@ -922,7 +929,7 @@ function addM(role, text, actions) {
     actions.forEach(x => { const b = document.createElement("button"); b.className = "pill"; b.textContent = x.label;
       b.onclick = async () => { b.disabled = true;
         if (x.do === "undo_event") { await api("/api/event/undo", x.params); addM("bot", "일정을 지웠어요."); refresh(false); }
-        else if (x.do === "open_upload") { await api("/api/upload/open", x.params); b.disabled = false; }
+        else if (x.do === "open_upload") { const r = await api("/api/upload/open", x.params); if (r && r.blocked) say(r.msg, "alert", [], 8000); b.disabled = false; }
         else if (x.do === "open_folder") { await api("/api/folder/open", x.params); b.disabled = false; }
         else if (x.do === "work_open") { await api("/api/work/open", x.params); b.disabled = false; }
         else if (x.do === "work_send") {

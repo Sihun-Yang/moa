@@ -91,7 +91,7 @@ Step 5 "바탕화면 아이콘 만들고 켜기"
 if ($NoShortcut) { Write-Host "아이콘 만들기는 건너뜁니다." }
 else {
     & $vpy (Join-Path $App "app.py") install
-    if ($LASTEXITCODE -ne 0) { Write-Host "아이콘을 만들지 못했습니다. .venv\Scripts\pythonw.exe 로 app.py 를 직접 실행해도 됩니다." -ForegroundColor Yellow }
+    if ($LASTEXITCODE -ne 0) { $warn++; Write-Host "아이콘을 만들지 못했습니다. .venv\Scripts\pythonw.exe 로 app.py 를 직접 실행해도 됩니다." -ForegroundColor Yellow }
 }
 if (-not $NoStart) {
     Start-Process -FilePath (Join-Path $App ".venv\Scripts\pythonw.exe") -ArgumentList ('"' + (Join-Path $App "app.py") + '"') -WorkingDirectory $App

@@ -81,6 +81,17 @@ def text():
             + "\n".join(f"- ({i['added'][:10]}) {i['text']}" for i in items))
 
 
+ASK_TO = re.compile(r"기억\s*(해|좀)\s*(줘|줄래|주세요|줄\s*수|주라|둬|놔|두세요)|잊지\s*마|알아\s*(둬|두|놔)|외워")
+ASKING = re.compile(r"[기ㄱ]억\s*(하지|하니|하나요?|하냐|하고\s*있|하시나|하세요\s*\?|해\s*\?|나니|나요|나\s*\?|안\s*나|못\s*해)")
+
+
+def _asking(m):
+    """'그 메일 기억하지?'처럼 묻는 말인지 (기억해 달라는 부탁이 아님)."""
+    if ASK_TO.search(m):
+        return False
+    return m.rstrip().endswith(("?", "？")) or bool(ASKING.search(m))
+
+
 def handle(message):
     """기억 관련 말이면 답(dict)을 돌려준다. 기억만 하고 다른 부탁도 있으면 None (이어서 처리)."""
     m = (message or "").strip()
@@ -112,7 +123,7 @@ def handle(message):
         if gone:
             return {"reply": f"🗑 잊었어요: {gone['text']}"}
         return {"reply": f"{n}번은 없어요. \"기억 목록\"으로 번호를 확인해 주세요."}
-    if REMEMBER.search(m):
+    if REMEMBER.search(m) and not _asking(m):
         add(m)
         if MORE.search(re.sub(r"기억\S*", "", m)):
             return None   # 기억도 하고, 부탁한 일도 이어서 한다

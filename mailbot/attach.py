@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 
-from . import config, index, outlook
+from . import config, index, outlook, safe_open
 
 CACHE = os.path.join(config.DATA_DIR, "attach_cache")      # 바로 열기용 임시 사본
 DOWNLOADS = os.path.join(os.environ.get("USERPROFILE", ""), "Downloads")
@@ -70,14 +70,15 @@ def _pick(item, idx):
 
 
 def open_file(mail_id, idx):
-    """임시 폴더에 저장해서 연결된 프로그램으로 연다."""
+    """임시 폴더에 저장해서 연결된 프로그램으로 연다. 눌러서 실행되는 종류(.exe·.js·.lnk 등)는 열지 않고 폴더만 보여 준다."""
     _, item = _item(mail_id)
     a, n = _pick(item, idx)
     folder = os.path.join(CACHE, str(int(mail_id)))
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, _safe(n))
     a.SaveAsFile(path)
-    os.startfile(path)
+    if not safe_open.open_file(path):
+        return {"ok": True, "path": path, "blocked": True, "msg": safe_open.BLOCKED_MSG}
     return {"ok": True, "path": path}
 
 

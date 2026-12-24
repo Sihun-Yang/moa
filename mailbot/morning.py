@@ -75,6 +75,7 @@ def save_news_files(mail):
             name = a.FileName or ""
             if not name.lower().endswith((".html", ".htm")):
                 continue
+            name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")   # 이름에 든 경로 기호로 폴더 밖에 저장되지 않게
             path = os.path.join(folder, f"{mail['id']}_{name}")
             if not os.path.exists(path):
                 a.SaveAsFile(path)
@@ -156,12 +157,22 @@ MORNING_SYS = """너는 회사원의 AI 비서 '모아'다. 출근길에 읽을 
 - 전체 길이는 휴대폰 한 화면 반 정도로."""
 
 
+def pick(mails, limit=40):
+    """밤사이 메일이 많을 때 AI 에게 보일 것: 긴급·중요·나에게 직접 온 것부터, 같으면 새것부터 고르고 시간순으로 돌려준다.
+    (예전에는 오래된 40통만 보여서, 메일이 많은 날은 가장 새 메일이 브리핑에서 빠졌다.)"""
+    if len(mails) <= limit:
+        return list(mails)
+    newest = sorted(mails, key=lambda m: m.get("received") or "", reverse=True)
+    chosen = sorted(newest, key=lambda m: ({1: 0, 2: 1}.get(m.get("priority"), 2), 0 if m.get("to_me") else 1))[:limit]
+    return sorted(chosen, key=lambda m: m.get("received") or "")
+
+
 def build_prompt(g, news):
     now = datetime.datetime.now()
     parts = [f"지금: {ai.today_str()} {now:%H:%M}", f"밤사이 기준: {g['since']:%m/%d %H:%M} 이후"]
     parts.append("\n[오늘 일정]\n" + ("\n".join(f"- {'종일' if e['allday'] else e['start'][11:16]} {e['title']}" + (f" · {e['where']}" if e['where'] else "") for e in g["events"]) or "(없음)"))
     lines = []
-    for m in g["overnight"][:40]:
+    for m in pick(g["overnight"]):
         body = ai.strip_quoted(m["body"])[:500].replace("\n", " ")
         pr = {1: "긴급", 2: "중요", 3: "참고"}.get(m["priority"], "미판단")
         lines.append(f"[#{m['id']}] {m['received'][5:16]} | {pr} | {m['sender_name']} | {'직접' if m['to_me'] else '참조'} | {m['subject']}\n  {body}")
@@ -198,6 +209,9 @@ def get(day=None):
     return dict(r) if r else None
 
 
+RETRIES = 3      # AI 가 브리핑을 못 썼을 때 그날 해 보는 횟수 (처음 것 포함)
+
+
 def should_run(now=None):
     cfg = config.load()
     now = now or datetime.datetime.now()
@@ -209,7 +223,12 @@ def should_run(now=None):
     if now < now.replace(hour=hh, minute=mm, second=0):
         return False
     b = get()
-    return not b or b.get("status") != "ready"
+    if not b or b.get("status") != "ready":
+        return True
+    con = _db()      # AI 가 못 써서 '쓰지 못했어요'만 들어 있는 날은 몇 번 더 해 본다
+    tries = int(index.meta_get(con, f"morning_failed_{_today()}", 0) or 0)
+    con.close()
+    return 0 < tries < RETRIES
 
 
 def generate(wait=True, progress=None, force=False):
@@ -253,9 +272,11 @@ def generate(wait=True, progress=None, force=False):
         files = save_news_files(m)
         text = "\n".join(t for _, t in files) or re.sub(r"\s+", " ", m["body"] or "")[:2000]
         news.append({"id": m["id"], "subject": m["subject"], "received": m["received"], "text": text})
+    failed = False
     try:
         content = ai.call(MORNING_SYS, build_prompt(g, news), timeout=420, model=cfg.get("analysis_model"))
     except Exception as e:
+        failed = True
         content = f"## ☀️ 오늘 한 줄\nAI가 브리핑을 쓰지 못했어요 ({e}). 메일과 일정은 위젯에서 확인해 주세요."
     now = time.strftime("%Y-%m-%d %H:%M")
     con = _db()
@@ -263,6 +284,13 @@ def generate(wait=True, progress=None, force=False):
                 (now, content, json.dumps([n["id"] for n in news]), day))
     con.commit()
     con.close()
+    con = _db()
+    k = f"morning_failed_{day}"
+    index.meta_set(con, k, int(index.meta_get(con, k, 0) or 0) + 1 if failed else 0)
+    con.close()
+    if failed:       # 못 쓴 날은 '정리해 뒀어요' 알림을 띄우지 않는다. 다음 점검 때 다시 해 본다 (RETRIES 까지).
+        config.log("아침 브리핑: AI 가 쓰지 못함")
+        return get(day)
     config.log(f"아침 브리핑 완료 (메일 {len(g['overnight'])}통, 뉴스 {len(news)}건)")
     try:
         assistant.toast(f"☀️ {cfg.get('assistant_name', '모아')}의 아침 브리핑", "오늘 일정과 밤사이 메일, 뉴스 브리핑을 정리해 뒀어요.")

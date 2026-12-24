@@ -56,7 +56,7 @@ label.t small{display:block;color:var(--sub);font-size:12.5px}
     <div class="sec">
       <h2>1. 연결 확인</h2>
       <div class="row"><b>아웃룩</b><span class="chip" id="olChip">확인 중</span><span class="msg" id="olMsg"></span><button id="olBtn">연결 확인</button></div>
-      <div class="row"><b>Claude</b><span class="chip" id="clChip">확인 중</span><span class="msg" id="clMsg"></span><button id="clBtn">연결 확인</button></div>
+      <div class="row"><b>Claude</b><span class="chip" id="clChip">확인 중</span><span class="msg" id="clMsg"></span><button id="clLogin" style="display:none">Claude 로그인하기</button><button id="clBtn">연결 확인</button></div>
       <p class="sub" style="margin:8px 0 0">Claude 확인은 실제로 한 번 불러 보는 것이라 10~30초 걸려요. 아래에서 고른 모델로 확인해요.</p>
     </div>
 
@@ -129,7 +129,8 @@ async function load() {
   chip("#olChip", info.outlook, "설치됨", "못 찾음");
   chip("#clChip", info.claude, "설치됨", "못 찾음");
   if (!info.outlook) msg("#olMsg", false, "설치형 아웃룩(클래식)이 필요해요.");
-  if (!info.claude) msg("#clMsg", false, "Claude Code를 설치하고 로그인해 주세요.");
+  if (!info.claude) { msg("#clMsg", false, "Claude Code가 이 PC에 없어요. 먼저 설치해 주세요."); needClaude("install"); }
+  else if (!info.done) claudeAuto();      // 처음 설정에서는 누르지 않아도 연결을 확인한다
   TEXT.forEach(k => { if (!$("#" + k).value) $("#" + k).value = info.me[k] || ""; });
   CHECK.forEach(k => $("#" + k).checked = !!info.options[k]);
   $("#startup").checked = !!info.startup;
@@ -155,18 +156,59 @@ $("#olBtn").onclick = async () => {
   $("#olBtn").disabled = false;
 };
 
-$("#clBtn").onclick = async () => {
+// Claude: 연결됐는지(claudeOk), 확인하는 중인지(claudeBusy). 안 돼 있으면 로그인(또는 설치 안내) 버튼을 보여 준다.
+let claudeOk = null, claudeBusy = false, loginPoll = null;
+function needClaude(need) {
+  const b = $("#clLogin");
+  b.style.display = need ? "" : "none";
+  b.textContent = need === "install" ? "설치 방법 보기" : "Claude 로그인하기";
+}
+async function claudeCheck() {
+  if (claudeBusy) return;
+  claudeBusy = true; clearInterval(loginPoll);
   $("#clBtn").disabled = true; msg("#clMsg", true, "Claude를 불러 보는 중… (10~30초)");
   try {
     const r = await post("/api/setup/claude", {tier: tier()});
+    claudeOk = !!r.ok;
     msg("#clMsg", r.ok, r.msg); chip("#clChip", r.ok, "연결됨", "안 됨");
+    needClaude(r.ok ? "" : (r.need || "login"));
     if (r.suggest) { document.querySelector(`input[name=tier][value=${r.suggest}]`).checked = true; tierMark(); }
   } catch (e) { msg("#clMsg", false, "확인하지 못했어요. 다시 눌러 주세요."); }
-  $("#clBtn").disabled = false;
+  $("#clBtn").disabled = false; claudeBusy = false;
+}
+async function claudeAuto() {      // 로그인 여부를 먼저 빨리 보고, 돼 있으면 실제로 한 번 불러 본다
+  needClaude(""); chip("#clChip", true, "확인 중", ""); msg("#clMsg", true, "Claude 로그인을 확인하는 중…");
+  let s = {};
+  try { s = await post("/api/setup/claude-status"); } catch (e) {}
+  if (s.installed === false) { claudeOk = false; chip("#clChip", false, "", "못 찾음"); msg("#clMsg", false, "Claude Code가 이 PC에 없어요. 먼저 설치해 주세요."); return needClaude("install"); }
+  if (s.logged === false) { claudeOk = false; chip("#clChip", false, "", "로그인 필요"); msg("#clMsg", false, "Claude에 로그인이 안 돼 있어요. 'Claude 로그인하기'를 눌러 주세요."); return needClaude("login"); }
+  claudeCheck();
+}
+$("#clBtn").onclick = claudeCheck;
+$("#clLogin").onclick = async () => {
+  $("#clLogin").disabled = true;
+  try {
+    const r = await post("/api/setup/claude-login");
+    msg("#clMsg", r.ok, r.msg);
+    clearInterval(loginPoll);
+    if (r.ok) {      // 로그인(또는 설치)이 끝나면 알아서 다시 확인한다. 10분까지 기다린다.
+      let n = 0;
+      loginPoll = setInterval(async () => {
+        if (++n > 200) return clearInterval(loginPoll);
+        if (claudeBusy) return;
+        let s = {};
+        try { s = await post("/api/setup/claude-status"); } catch (e) { return; }
+        if (s.installed && s.logged !== false) { clearInterval(loginPoll); if (s.logged) claudeCheck(); else needClaude("login"); }
+      }, 3000);
+    }
+  } catch (e) { msg("#clMsg", false, "창을 열지 못했어요. 다시 눌러 주세요."); }
+  $("#clLogin").disabled = false;
 };
 
 $("#goBtn").onclick = async () => {
   if (!info.outlook && !confirm("설치형 아웃룩을 찾지 못했어요. 이대로면 메일 기능을 쓸 수 없어요. 그래도 계속할까요?")) return;
+  if (!info.done && claudeBusy) return msg("#goMsg", false, "Claude 연결을 확인하는 중이에요. 끝나면 다시 눌러 주세요.");
+  if (!info.done && claudeOk !== true && !confirm("Claude가 아직 연결되지 않았어요.\n이대로 시작하면 메일 분류·답장 초안·회의록 같은 AI 기능을 쓸 수 없어요.\n\n그래도 계속할까요? (나중에 설정 화면에서 다시 연결할 수 있어요)")) return;
   if (!info.done && !tier()) {
     $("#tierSec").classList.add("need"); $("#tierSec").scrollIntoView({behavior: "smooth", block: "center"});
     return msg("#goMsg", false, "2번에서 AI 모델을 골라 주세요.");

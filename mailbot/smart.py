@@ -47,11 +47,21 @@ def classify_pending(progress=None, limit=2000, batch=60):
             who = (f"보냄 → {(r['recipients'] or '').split(';')[0][:40]}" if r["folder_kind"] == "sent"
                    else f"받음 ← {r['sender_name']} <{r['sender_email']}>")
             lines.append(f"[{r['id']}] {who} | 제목: {r['subject']} | {body}")
+        res = None
         try:
-            res = ai.parse_json(ai.call(CLASSIFY_SYS, "\n".join(lines), timeout=240))
+            for _ in range(2):   # 읽을 수 없는 답이면 한 번만 더 묻고, 그래도 안 되면 '기타'로 둔다 (같은 묶음을 끝없이 다시 묻지 않게)
+                try:
+                    res = ai.parse_json(ai.call(CLASSIFY_SYS, "\n".join(lines), timeout=240))
+                    if isinstance(res, dict):
+                        break
+                except ValueError:
+                    pass
+                res = None
         except Exception as e:
             config.log(f"메일 분류 실패: {e}")
             break
+        if res is None:
+            config.log(f"메일 분류: AI 답을 읽지 못해 {len(chunk)}통은 '기타'로 둠")
         con = index.db()
         for k, v in (res or {}).items():
             if str(k).isdigit() and v in CATEGORIES:
