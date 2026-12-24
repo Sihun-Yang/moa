@@ -458,6 +458,7 @@ async function doAction(a) {
     const d = addMsg("bot", "옮기기 시작했어요. 끝나면 알려 드릴게요.", null, false);
     watchJob(d);
   }
+  if (a.do === "lower_model") { const r = await api("/api/ai/lower", {}); addMsg("bot", r.reply || "바꿨어요.", null, false); return; }
   if (a.do === "open_folder") { await api("/api/folder/open", a.params); return; }
   if (a.do === "work_open") { await api("/api/work/open", a.params); return; }
   if (a.do === "work_send") { await api("/api/work/send", a.params); toast(`「${a.params.title}」 대화에 보내는 중… 잠깐 마우스·키보드를 멈춰 주세요`); return; }

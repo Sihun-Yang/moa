@@ -929,6 +929,7 @@ function addM(role, text, actions) {
           await api("/api/work/send", x.params);
           addM("bot", `「${x.params.title}」 대화에 보낼게요. 앱이 열리면 잠깐 마우스·키보드를 멈춰 주세요.`);
           b.closest(".acts")?.querySelectorAll("button").forEach(z => z.disabled = true); }
+        else if (x.do === "lower_model") { const r = await api("/api/ai/lower", {}); addM("bot", r.reply || "바꿨어요."); }
         else if (x.do === "new_mail") { py()?.new_mail(x.params.to); b.disabled = false; } };
       a.appendChild(b); });
     d.querySelector(".b").appendChild(a);
@@ -1055,7 +1056,25 @@ $("#mini").addEventListener("mouseup", e => { if (down && Math.abs(e.screenX - d
 // ───────── 시작 ─────────
 let booted = false;
 function boot() { if (booted) return; booted = true; refresh(true); setInterval(() => refresh(false), 30000);
-  setTimeout(updCheck, 20000); setInterval(updCheck, 6 * 3600 * 1000); }
+  setTimeout(updCheck, 20000); setInterval(updCheck, 6 * 3600 * 1000); setTimeout(modelAsk, 45000); }
+
+// ───────── 회의 받아쓰기 준비 (처음 켰을 때 한 번만 물어본다. 그 뒤로는 회의 창을 열 때 묻는다) ─────────
+async function modelAsk() {
+  if (window.setupPoll || updBusy) { setTimeout(modelAsk, 30000); return; }   // 처음 설정·업데이트가 끝난 뒤에
+  let s; try { s = await api("/api/meeting/model"); } catch (e) { return; }
+  if (s.ready || s.asked || s.packages === false) return;
+  if (s.state === "downloading") return modelWatch();
+  api("/api/meeting/model", {action: "asked"});
+  say("🎙 회의를 녹음해 글로 받아 적으려면 받아쓰기 프로그램(약 1.6GB)을 한 번 내려받아야 해요. 지금 받아 둘까요?<br><span style='color:var(--sub)'>인터넷이 필요하고 몇 분 걸려요. 받은 뒤에는 이 PC 안에서만 돌아요.</span>", "", [
+    {label: "내려받기", primary: true, run: async () => { await api("/api/meeting/model", {action: "install"}); modelWatch(); }},
+    {label: "나중에", run: () => say("알겠어요. 회의 녹음을 처음 켤 때 다시 물어볼게요.", "", [], 6000)}], 120000);
+}
+async function modelWatch() {
+  let s; try { s = await api("/api/meeting/model"); } catch (e) { return; }
+  if (s.ready) return say("✅ 회의 받아쓰기 준비가 끝났어요. 이제 회의를 녹음할 수 있어요.", "", [], 20000);
+  if (s.state === "downloading") { say(`⏬ 받아쓰기 프로그램을 내려받는 중… ${s.mb.toLocaleString()} / ${s.total_mb.toLocaleString()}MB`, "", [], 5000); return setTimeout(modelWatch, 3000); }
+  say("⚠️ " + esc(s.error || "받아쓰기 프로그램을 내려받지 못했어요."), "", [{label: "다시 시도", run: async () => { await api("/api/meeting/model", {action: "install"}); modelWatch(); }}], 60000);
+}
 
 // ───────── 업데이트 (새 버전 알림 → 한 번 눌러 받기) ─────────
 let updBusy = false;

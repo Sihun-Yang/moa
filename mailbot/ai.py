@@ -20,6 +20,57 @@ class AIError(Exception):
     pass
 
 
+class UsageLimitError(AIError):
+    """Claude가 사용 한도 또는 요청 제한을 알린 경우."""
+    lower = False    # Opus 를 쓰다 걸렸는지 (모델을 낮추면 계속 쓸 수도 있는 경우)
+
+
+def check_limit(model, detail, status=None):
+    text = str(detail).lower()
+    quota = re.search(
+        r"(?:hit|reached|exceeded) (?:your |the )?(?:claude(?:'s)? |opus |sonnet |weekly |session |usage |subscription |5-hour ){0,4}limit\b"
+        r"|(?:usage|session|weekly|subscription|opus) limit (?:reached|exceeded)"
+        r"|사용(?:량)? 한도(?:를|가)? (?:초과|다 썼|도달)", text)
+    if not quota and str(status) != "429" and not re.search(
+            r"rate[_ -]?limit|too many requests|\b(?:http|error)[: ]+429\b", text):
+        return
+    msg = ("Claude 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 시도해 주세요."
+           if quota and not re.search(r"rate[_ -]?limit", text)
+           else "Claude 요청이 제한됐어요. 잠시 후 다시 시도해 주세요.")
+    when = re.search(r"resets?(?: at)? (\d{1,2}(?::\d\d)? ?(?:am|pm))", text)   # Claude 가 알려 준 초기화 시각 (있을 때만)
+    if quota and when:
+        msg += f" (Claude가 알려 준 초기화 시각: {when.group(1)})"
+    opus = "opus" in str(model).lower()
+    if opus:
+        msg += ("\n\nOpus만 제한된 것이라면 ‘가볍게’(Sonnet)로 바꿔서 계속 쓸 수 있어요. 전체 한도라면 모델을 바꿔도 기다려야 해요."
+                "\n(메일 창의 설정 → 내 정보·자동 기능 고치기 → AI 모델 고르기에서도 바꿀 수 있어요.)")
+    config.log(f"Claude 사용 한도·요청 제한 ({model})")
+    e = UsageLimitError(msg)
+    e.lower = opus
+    raise e
+
+
+def limit_reply(e):
+    """한도 오류를 대화 답으로. Opus 를 쓰다 걸렸으면 한 번 눌러 낮추는 버튼을 붙인다."""
+    r = {"reply": str(e)}
+    if getattr(e, "lower", False) and config.model_tier() != "light":
+        r["actions"] = [{"label": "가볍게(Sonnet)로 바꾸기", "do": "lower_model", "primary": True}]
+    return r
+
+
+def lower_models():
+    """AI 모델을 '가볍게'(전부 Sonnet)로 낮춘다. 사용자가 버튼을 눌렀을 때만 부른다."""
+    light = config.MODEL_TIERS["light"]
+    cfg = config.load()
+    if all(cfg.get(k) == v for k, v in light.items()):
+        return {"ok": True, "changed": False, "reply": "이미 ‘가볍게’(Sonnet)로 쓰고 있어요. 한도가 초기화된 뒤 다시 시도해 주세요."}
+    config.save(dict(light))
+    config.log("AI 모델을 '가볍게'(Sonnet)로 낮춤")
+    return {"ok": True, "changed": True,
+            "reply": "AI 모델을 ‘가볍게’(Sonnet)로 바꿨어요. 방금 부탁을 한 번 더 보내 보세요.\n\n"
+                     "다시 올리려면 메일 창의 설정 → 내 정보·자동 기능 고치기 → AI 모델 고르기에서 고르면 돼요."}
+
+
 def available():
     cfg = config.load()
     return bool(cfg["ai_enabled"]) and os.path.exists(config.claude_exe(cfg))
@@ -53,8 +104,10 @@ def call(system, prompt, timeout=180, model=None, effort=None, with_memory=True)
     try:
         data = json.loads(out)
     except Exception:
+        check_limit(model or cfg["ai_model"], p.stderr or out)
         raise AIError("AI 호출 실패: " + (p.stderr or out)[:300])
-    if data.get("is_error"):
+    if data.get("is_error") or str(data.get("api_error_status")) == "429":
+        check_limit(model or cfg["ai_model"], data.get("result") or data.get("errors"), data.get("api_error_status"))
         raise AIError("AI 오류: " + str(data.get("result"))[:300])
     return data.get("result", "")
 

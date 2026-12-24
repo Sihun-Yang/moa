@@ -264,6 +264,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/meeting/list":
                 from mailbot import meeting
                 return self._send(200, {"results": meeting.list_meetings()})
+            if u.path == "/api/meeting/model":   # 받아쓰기 모델이 깔려 있는지, 내려받는 중이면 얼마나 받았는지
+                from mailbot import meeting
+                return self._send(200, meeting.model_status())
             if u.path == "/api/contacts":
                 from mailbot import contacts
                 if not q.get("q", "").strip():   # 검색어 없이 열면 전체 둘러보기
@@ -376,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
                         webbrowser.open("http://" + host + "/trips")
                         return self._send(200, {"ok":True})
                     result = trips.handle(request)
+                except ai.UsageLimitError as e:
+                    return self._send(429, {"error": str(e)})
                 except ai.AIError:
                     return self._send(502, {"error":"Claude 연결과 AI 설정을 확인해 주세요."})
                 except ValueError as e:
@@ -454,6 +459,8 @@ class Handler(BaseHTTPRequestHandler):
                 from mailbot import files
                 try:
                     r = files.ask(b.get("message", ""), [str(x) for x in b["files"]][:6], b.get("history") or [])
+                except ai.UsageLimitError as e:
+                    r = ai.limit_reply(e)
                 except Exception as e:
                     r = {"reply": f"파일을 읽다가 문제가 생겼어요: {e}"}
                 _log_chat(b, "mail" if u.path == "/api/chat" else "widget", r, b.get("file_names"))
@@ -465,12 +472,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "메일을 찾지 못했어요."})
                 try:
                     return self._send(200, ai.translate_mail(mail))
+                except ai.UsageLimitError as e:
+                    return self._send(429, {"error": str(e)})
                 except ai.AIError:
                     return self._send(502, {"error": "번역하지 못했어요. AI 설정을 확인하고 다시 눌러 주세요."})
             if u.path == "/api/chat":
                 outlook.connect()
                 try:
                     r = chat.handle(b.get("message", ""), b.get("history") or [], b.get("context") or {}, b.get("rid"))
+                except ai.UsageLimitError as e:
+                    r = ai.limit_reply(e)
                 except ai.AIError as e:
                     r = {"reply": f"죄송해요, AI 연결에 문제가 있어요: {e}\n\n단어 한두 개로 말씀하시면 AI 없이 바로 찾아 드릴게요."}
                 _log_chat(b, "mail", r)
@@ -479,6 +490,8 @@ class Handler(BaseHTTPRequestHandler):
                 outlook.connect()
                 try:
                     r = chat.route(b.get("message", ""), b.get("history") or [], b.get("rid"))
+                except ai.UsageLimitError as e:
+                    r = {"target": "chat", **ai.limit_reply(e)}
                 except ai.AIError as e:
                     r = {"target": "chat", "reply": f"AI 연결에 문제가 있어요: {e}"}
                 if r.get("target") != "mail":
@@ -552,20 +565,39 @@ class Handler(BaseHTTPRequestHandler):
                                                          b.get("system_audio", True) is not False))
                 if act in ("pause", "resume", "stop"):
                     return self._send(200, meeting.control(act))
+                if act == "model":   # {action: install | asked}
+                    return self._send(200, meeting.model_install() if b.get("action") == "install" else meeting.model_asked())
+                if act == "upload":   # 회의 자료 올리기 {id, name, data(base64)}
+                    try:
+                        return self._send(200, {"ok": True, **meeting.add_material(mid, str(b.get("name") or ""), b.get("data"))})
+                    except ValueError as e:
+                        return self._send(200, {"ok": False, "msg": str(e)})
+                if act == "material":   # 올린 자료 열기 {id, name}
+                    try:
+                        p = meeting.material_path(mid, b.get("name"))
+                    except ValueError as e:
+                        return self._send(200, {"ok": False, "msg": str(e)})
+                    # 실행 파일은 열지 않고 폴더만 보여 준다.
+                    os.startfile(os.path.dirname(p) if os.path.splitext(p)[1].lower() in meeting.NO_OPEN else p)
+                    return self._send(200, {"ok": True})
                 if act == "meta":
-                    return self._send(200, {"ok": meeting.save_meta(mid, b.get("title"), b.get("attendees"))})
+                    return self._send(200, meeting.save_meta(mid, b.get("title"), b.get("attendees")))
                 if act == "notes":
                     return self._send(200, {"ok": meeting.save_notes(mid, b.get("lines") or [])})
                 if act == "minutes":
                     if b.get("text") is not None:
                         return self._send(200, {"ok": meeting.save_minutes(mid, str(b["text"]))})
                     try:
-                        return self._send(200, {"ok": True, "text": meeting.write_minutes(mid, str(b.get("note") or "")[:500])})
+                        return self._send(200, {"ok": True, "text": meeting.rewrite_minutes(mid, str(b.get("note") or "")[:500])})
                     except Exception as e:
                         return self._send(200, {"ok": False, "msg": str(e)})
                 if act == "docx":
                     p = meeting.to_docx(mid)
-                    os.startfile(p)
+                    meeting.track(mid, "docx", p)
+                    try:
+                        os.startfile(p)
+                    except OSError:   # .docx 를 열 프로그램이 없는 PC
+                        return self._send(200, {"ok": False, "msg": "Word 파일은 만들었지만 열 프로그램이 없어요."})
                     return self._send(200, {"ok": True, "path": p})
                 if act == "mail":
                     return self._send(200, {"ok": meeting.to_mail(mid)})
@@ -649,6 +681,8 @@ class Handler(BaseHTTPRequestHandler):
                 m = index.get_mail(int(b["id"]))
                 outlook.open_item(ns, m["entry_id"], m["store_id"])
                 return self._send(200, {"ok": True})
+            if u.path == "/api/ai/lower":   # 한도에 걸렸을 때 "가볍게(Sonnet)로 바꾸기" 버튼
+                return self._send(200, ai.lower_models())
             if u.path == "/api/settings":
                 return self._send(200, config.save(b))
             if u.path == "/api/schedule":

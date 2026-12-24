@@ -207,6 +207,7 @@ def run(message, history=None, rid=None, extra=""):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     killer = threading.Timer(int(cfg.get("agent_timeout") or 420), p.kill)
     killer.start()
+    status, errors = None, []
     err = []
     threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True).start()
     result, is_error, used = None, False, []
@@ -230,11 +231,14 @@ def run(message, history=None, rid=None, extra=""):
                 for c in (ev.get("message") or {}).get("content") or []:
                     _record_sources(c, calls, evidence)
             elif ev.get("type") == "result":
+                status, errors = ev.get("api_error_status"), ev.get("errors")
                 result, is_error = ev.get("result"), ev.get("is_error")
         p.wait(timeout=30)
     finally:
         killer.cancel()
     config.log(f"생각 단계: 도구 {len(used)}번 ({', '.join(u.split('__')[-1] for u in used[:12])})")
+    if is_error or result is None or str(status) == "429":
+        ai.check_limit(cfg.get("agent_model") or cfg["ai_model"], result or errors or "".join(err), status)
     if result is None:
         raise ai.AIError("생각하다 시간이 너무 오래 걸렸거나 멈췄어요. " + ("".join(err)[:200] if err else ""))
     if is_error:

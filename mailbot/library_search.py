@@ -276,11 +276,13 @@ def document_hits(terms):
         return results
 
 
-def meeting_text(mid):
+def meeting_text(mid, folder=None):
     import json
+    from . import meeting
     if not re.fullmatch(r"\d{8}-\d{6}",mid):
         raise ValueError("회의 번호를 확인하세요.")
-    base = Path(config.DATA_DIR)/"meetings"/mid
+    root = Path(config.DATA_DIR)/"meetings"
+    base = root/(folder or meeting.scan_dirs(str(root)).get(mid, mid))   # 폴더 이름이 '날짜_제목'으로 바뀌었어도 찾는다
     def read(name):
         try:
             with (base/name).open(encoding="utf8") as f:
@@ -301,10 +303,10 @@ def search(q):
         raise ValueError("검색어는 1~10개, 전체 200자 이내로 입력하세요.")
     results = {"docs":document_hits(terms), "meetings":[], "mails":[]}
     meetings = Path(config.DATA_DIR)/"meetings"
-    for p in sorted(meetings.glob("*"),reverse=True):
-        if not re.fullmatch(r"\d{8}-\d{6}",p.name):
-            continue
-        entry = meeting_text(p.name)
+    from . import meeting
+    folders = meeting.scan_dirs(str(meetings))
+    for mid in sorted(folders,reverse=True):
+        entry = meeting_text(mid, folders[mid])
         body = entry.pop("text")
         haystack = (entry["title"]+" "+body).casefold()
         if all(t.casefold() in haystack for t in terms):

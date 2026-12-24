@@ -228,8 +228,10 @@ def _call_with_read(system, prompt, dirs, timeout=300):
     try:
         data = json.loads((p.stdout or "").strip())
     except Exception:
+        ai.check_limit(cfg["ai_model"], p.stderr or p.stdout or "")
         raise ai.AIError("AI 호출 실패: " + (p.stderr or p.stdout or "")[:300])
-    if data.get("is_error"):
+    if data.get("is_error") or str(data.get("api_error_status")) == "429":
+        ai.check_limit(cfg["ai_model"], data.get("result") or data.get("errors"), data.get("api_error_status"))
         raise ai.AIError("AI 오류: " + str(data.get("result"))[:300])
     return data.get("result", "")
 

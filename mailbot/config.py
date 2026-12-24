@@ -55,6 +55,9 @@ DEFAULTS = {
     # 회의 소집 메일을 찾으면 아웃룩 일정에 자동으로 넣을지
     "meeting_auto_add": False,
     "meeting_reminder_minutes": 30,
+    # 회의 녹음: 받아쓰기 모델 설치 안내를 처음 켤 때 한 번 보여 줬는지, Word 가 없다는 경고를 한 번 했는지
+    "meeting_model_asked": False,
+    "meeting_word_warned": False,
     # 긴급 메일이 오면 윈도우 알림
     "notify_urgent": True,
     # 검색·보관에서 뺄 폴더 이름

@@ -184,6 +184,8 @@ def handle(message, history, ctx, rid=None):
     if action in ("agent", "analyze"):
         try:
             return agent_reply(message, history, rid, ctx)
+        except ai.UsageLimitError:
+            raise
         except ai.AIError as e:
             if action == "agent":
                 return {"reply": f"찾아보다가 막혔어요: {e}\n\n한 번만 다시 말씀해 주세요."}
@@ -417,6 +419,8 @@ def route(message, history, rid=None):
     if plan.get("action") in ("agent", "analyze"):
         try:
             return {"target": "chat", **agent_reply(message, history, rid)}
+        except ai.UsageLimitError:
+            raise
         except ai.AIError as e:
             if plan.get("action") == "agent":
                 return {"target": "chat", "reply": f"찾아보다가 막혔어요: {e}\n\n한 번만 다시 말씀해 주세요."}

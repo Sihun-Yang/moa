@@ -25,6 +25,12 @@ def start():
     with _lock:
         if S["status"] in ("recording", "transcribing"):
             return state()
+        from . import meeting
+        if not meeting.model_ready():      # 말없이 1.6GB 를 받기 시작하지 않는다. 회의 창에서 물어보고 받는다.
+            S.update(status="done", level=0.0, text="", stop=None,
+                     error="받아쓰기 프로그램이 아직 없어요. 위젯의 🎙 회의 시작을 눌러 한 번 내려받아 주세요.")
+            S["seq"] += 1
+            return state()
         S.update(status="recording", level=0.0, text="", error="", stop=threading.Event())
         S["seq"] += 1
     threading.Thread(target=_warm, daemon=True).start()   # 말하는 동안 받아쓰기 모델 미리 올리기
